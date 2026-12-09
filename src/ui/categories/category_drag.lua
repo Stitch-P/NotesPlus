@@ -48,8 +48,6 @@ function Drag.new(sidebar, row, component, x, y)
     end
     self.mouseScale = math.max(0.5, self.mouseScale)
     self.capture = component
-    self.marker = line(self.parent, 0xFFB347FF)
-    self.dividers = {line(sidebar.scroll.root, 0xFFB347B0), line(sidebar.scroll.root, 0xFFB347B0)}
     return self
 end
 
@@ -65,16 +63,19 @@ function Drag:Tick(scroll)
     local left, top = origin(viewport.root, self.parent)
     local x, y = self.x - left, self.y - top
     self.inside = x >= 0 and x < viewport.contentWidth and y >= 0 and y < viewport.root.height
-    self.marker.hidden = not self.moved or not self.inside
-    self.destination = nil
-    if self.moved then
-        prettyui.Tooltip.hideContextTooltips(viewport.content)
-        sidebar:HoverRow(nil)
-        sidebar:LayoutInput()
-        self.capture:MoveToFront()
-        self.marker:MoveToFront()
+    if not self.moved then return end
+    if not self.marker then
+        self.marker = line(sidebar.root, 0xFFB347FF)
+        self.dividers = {line(viewport.root, 0xFFB347B0), line(viewport.root, 0xFFB347B0)}
     end
-    if self.moved and self.inside and scroll then
+    self.marker.hidden = not self.inside
+    self.destination = nil
+    prettyui.Tooltip.hideContextTooltips(viewport.content)
+    sidebar:HoverRow(nil)
+    sidebar:LayoutInput()
+    self.capture:MoveToFront()
+    self.marker:MoveToFront()
+    if self.inside and scroll then
         local edge = math.min(28, viewport.root.height / 4)
         if y < edge then viewport:ScrollBy(-8)
         elseif y > viewport.root.height - edge then viewport:ScrollBy(8) end
@@ -82,13 +83,13 @@ function Drag:Tick(scroll)
     for index, divider in ipairs(self.dividers) do
         local edge = self.row.root.y + (index == 1 and 0 or self.row.root.height - 2) - viewport.scrollY
         local startY, endY = math.max(0, edge), math.min(viewport.root.height, edge + 2)
-        divider.hidden = not self.moved or endY <= startY
+        divider.hidden = endY <= startY
         if not divider.hidden then
             divider:SetPos(0, startY)
             divider:SetSize(viewport.contentWidth, endY - startY)
         end
     end
-    if not self.moved or not self.inside then return end
+    if not self.inside then return end
     local contentY = y + viewport.scrollY
     local destination, boundary = 1, self.row.root.y
     for _, candidate in ipairs(sidebar.rows) do
@@ -102,7 +103,8 @@ function Drag:Tick(scroll)
         end
     end
     self.destination = destination
-    self.marker:SetPos(left, top + clamp(boundary - viewport.scrollY, 0, math.max(0, viewport.root.height - 2)))
+    local markerX, markerY = origin(viewport.root, sidebar.root)
+    self.marker:SetPos(markerX, markerY + clamp(boundary - viewport.scrollY, 0, math.max(0, viewport.root.height - 2)))
     self.marker:SetSize(viewport.contentWidth, 2)
 end
 

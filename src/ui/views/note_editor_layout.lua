@@ -13,6 +13,8 @@ local Layout = {}
 local TAB_NAMES = {"tracking", "note", "gear", "actionBar"}
 local TAB_LABELS = {"Tracking", "Note", "Gear", "Action bar"}
 local GOLD = 0xE7D7B0FF
+local TITLE_PADDING = 8
+local SUBJECT_PADDING = 10
 
 local function place(component, x, y, width, height)
     width, height = math.max(1, width), math.max(1, height)
@@ -32,7 +34,7 @@ local function textField(self, parent, value, placeholder, limit, changed)
     local field = self:TrackField(prettyui.TextField.new(parent, Components.Options({
         text = "", placeholder = placeholder, maxLength = limit,
         stylesheetID = id.StyleSheet.INPUT_INVISIBLE,
-        contentMargin = ui.Margin.new(12, 10, 12, 10),
+        contentMargin = ui.Margin.new(12, SUBJECT_PADDING, 12, SUBJECT_PADDING),
         width = self.width, height = 38,
         onChange = function(_, _, content)
             if self.destroyed or self.clearing then return end
@@ -47,15 +49,15 @@ end
 
 local function titleField(self, parent, value)
     local frame = Base.EditorFrame(parent, self.width)
-    local field = self:TrackField(prettyui.TextField.new(parent, Components.Options({
+    local field = self:TrackField(Components.TextField(parent, {
         text = value, placeholder = "Title", maxLength = Notes.MAX_TITLE,
         stylesheetID = id.StyleSheet.INPUT_INVISIBLE,
-        contentMargin = ui.Margin.new(12, 8, 12, 8),
+        contentMargin = ui.Margin.new(12, TITLE_PADDING, 12, TITLE_PADDING),
         width = self.width, height = 38,
         onChange = function(_, _, content)
             if not self.destroyed and not self.clearing then self.draft.title = content end
         end
-    })))
+    }))
     field.editorFrame = frame
     field.root.text.alignHorizontal = ui.AlignMode.TOPLEFT
     field.root.text.alignVertical = ui.AlignMode.CENTRE
@@ -64,20 +66,26 @@ local function titleField(self, parent, value)
     return field
 end
 
-local function layoutTitle(field, font, fontID, color, x, y, width, height)
-    place(field.root, x, y, width, height)
+local function layoutInput(field, fontID, lineHeight, color, x, y, width, height, padding)
+    local root, text = field.root, field.root.text
+    local changed = root.width ~= width or root.height ~= height
+    place(root, x, y, width, height)
     place(field.editorFrame, x, y, width, height)
-    if field.root.text.font ~= fontID then field.root.text.font = fontID end
-    if field.root.text.rgba ~= color then field.root.text.rgba = color end
-    local lineHeight = math.max(font.baseline, font.maxAscent + font.maxDescent)
-    local margin = math.max(0, math.floor((height - lineHeight) / 2))
+    if text.font ~= fontID or text.lineSpacing ~= lineHeight then
+        text.font, text.lineSpacing = fontID, lineHeight
+        changed = true
+    end
+    if text.rgba ~= color then text.rgba = color end
+    local margin = math.min(padding, math.max(0, math.floor((height - lineHeight) / 2)))
     if field.verticalMargin ~= margin then
         field.verticalMargin = margin
-        field.root.contentMargin = ui.Margin.new(12, margin, 12, margin)
+        root.contentMargin = ui.Margin.new(12, margin, 12, margin)
+        changed = true
     end
+    return changed
 end
 
-local function textHeight(field, font, width)
+local function textHeight(field, font, width, lineHeight)
     local text = field:GetText()
     local measured = field.heightMeasurement
     if measured and measured.text == text and measured.font == font and measured.width == width
@@ -85,28 +93,18 @@ local function textHeight(field, font, width)
         return measured.height
     end
     local count = #TextLayout.Lines(field:DisplayText(font, width), font, width)
-    local height = count * font.baseline + 20
+    local height = count * lineHeight + 2 * SUBJECT_PADDING
     field.heightMeasurement = {text = text, font = font, width = width, height = height,
         revision = field.displayRevision}
     return height
 end
 
-local function layoutText(field, font, fontID, color, x, y, width, height, contentHeight, forceWrap)
-    local changed = field.root.width ~= width or field.root.height ~= height or field.root.text.font ~= fontID
-    place(field.root, x, y, width, height)
-    place(field.editorFrame, x, y, width, height)
-    if field.root.text.font ~= fontID then field.root.text.font = fontID end
-    if field.root.text.rgba ~= color then field.root.text.rgba = color end
+local function layoutText(field, font, fontID, lineHeight, color, x, y, width, height, contentHeight, forceWrap)
+    local changed = layoutInput(field, fontID, lineHeight, color, x, y, width, height, SUBJECT_PADDING)
     field.root.text.maxLines = 255
     local overflow = contentHeight > height
     field.root.scrollbar.visible, field.root.scrollbar.size = overflow, overflow and 16 or 0
     field.root.scrollbar.autohide = true
-    local margin = math.min(10, math.max(0, math.floor((height - font.baseline) / 2)))
-    if field.verticalMargin ~= margin then
-        field.verticalMargin = margin
-        field.root.contentMargin = ui.Margin.new(12, margin, 12, margin)
-        changed = true
-    end
     local wrapWidth = math.max(1, width - 32 - (overflow and 16 or 0))
     if forceWrap or field.wrapWidth ~= wrapWidth or field.wrapFont ~= fontID then
         field:Wrap(font, wrapWidth)
@@ -262,7 +260,7 @@ end
 
 function Layout.Notifications(self, top)
     local control = self.notificationChecks
-    local visible = self.draft.tracking ~= nil or self.trackingEditor ~= nil
+    local visible = self.trackingEditor and self.trackingEditor.category ~= nil or not self.trackingEditor and self.draft.tracking ~= nil
     local option = self.trackingEditor and self.trackingEditor:SelectedOption()
     if option and option.statusOnly then visible = false end
     self.notificationControlsVisible = visible
@@ -307,11 +305,12 @@ function Layout.Update(self, heightOnly)
     local compactFooter = width < math.max(520, self.saveButtonWidth + 8 + 90 + 16 + secondaryGroupWidth)
     local footerHeight = compactFooter and 104 or 96
     footerHeight = math.min(footerHeight, math.max(80, math.floor(height * 0.45)))
-    local fontName = Base.NoteFont(self.settings)
+    local fontName = Settings.NoteInputFont(self.settings)
     if self.editorFontName ~= fontName then
         self.editorFontName, self.editorFont = fontName, config.Font[fontName]
     end
     local font, fontID = self.editorFont, id.Font[fontName]
+    local lineHeight = math.max(1, font.baseline, font.maxAscent + font.maxDescent)
     local color = tonumber(Settings.NormalizeHex(self.draft.color), 16) * 256 + 255
     self.editorColor = color
     local trackingHeight
@@ -333,7 +332,10 @@ function Layout.Update(self, heightOnly)
         local headerWidth = self.header.contentWidth - 16
         local titleWidth = math.max(1, headerWidth - (titleX - 8))
         place(self.titleLabel, 8, wide and 6 or 0, 60, 20)
-        layoutTitle(self.titleField, font, fontID, color, titleX, titleY, titleWidth, titleHeight)
+        if layoutInput(self.titleField, fontID, lineHeight, color, titleX, titleY, titleWidth, titleHeight,
+            TITLE_PADDING) then
+            self.titleField.root:UpdateLayout()
+        end
         local rowY = titleY + titleHeight + 10
         local categoryWidth, iconWidth, colorWidth
         local iconX, iconY, colorX, colorY
@@ -382,9 +384,9 @@ function Layout.Update(self, heightOnly)
             contentHeight(note, note._scroll.root.height)
             local noteWidth = math.max(1, note.contentWidth - 16)
             local subjectHeight = math.max(1, note.viewport.height - 36)
-            local subjectContent = textHeight(self.editor, font, math.max(1, noteWidth - 32))
+            local subjectContent = textHeight(self.editor, font, math.max(1, noteWidth - 32), lineHeight)
             place(self.subjectLabel, 8, 4, noteWidth, 20)
-            layoutText(self.editor, font, fontID, color, 8, 28, noteWidth, subjectHeight, subjectContent,
+            layoutText(self.editor, font, fontID, lineHeight, color, 8, 28, noteWidth, subjectHeight, subjectContent,
                 not heightOnly and pass == 1)
             contentHeight(note, 28 + subjectHeight + 8)
         end

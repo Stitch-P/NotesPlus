@@ -6,6 +6,7 @@
 -- onlyOwned: only the items listed in owned are offered (the rest of the tab is left out).
 -- headerSkill: the skill whose icon the shop's notes wear in their header (each item keeps its own picture on its tile).
 -- headerObj: an item the shop's notes wear in their header instead (Raid Rewards: teci).
+-- headerSpriteSearch: words to find the header sprite by in the client's sprite names, for a currency with no item (zeal).
 
 local SHOPS = {
     {
@@ -35,6 +36,7 @@ local SHOPS = {
     {
         name = "Soul Wars", struct = "SNP_REWARD_SHOP_STRUCT", currencyName = "zeal",
         currencyVar = "SNP_ZEAL",
+        headerSpriteSearch = "zeal",
         tabs = { "pets", "other" },
         skip = { "SNP_REWARD_SHOP_GAMBLE" },
         owned = {
@@ -48,6 +50,7 @@ local SHOPS = {
     {
         name = "Dodgy Derek (Thieving)", struct = "SAFES_REWARD_SHOP_STRUCT", currencyName = "pilfer points",
         currencyVar = "SAFES_REWARD_POINTS",
+        headerSkill = "THIEVING",
         tabs = { "upgrades" },
         owned = {
             SAFES_REWARD_STRUCT_UPGRADE_LOOTBAG1 = "SAFES_REWARD_BOUGHT_MEDIUM_BAG",
@@ -85,6 +88,7 @@ local SHOPS = {
     },
     {
         name = "Herby Werby", struct = "DINO_HERBLORE_DND_REWARD_SHOP_STRUCT", currencyName = "spirit points",
+        headerSkill = "HERBLORE",
         currencyVar = "DINO_HERBLORE_DND_SHOP_CURRENCY",
         owned = {
             DINO_DND_REWARD_SHOP_HERB_BAG = "DINO_HERB_BAG_UNLOCKED",
@@ -98,6 +102,7 @@ local SHOPS = {
     {
         name = "Shattered Worlds", struct = "SWORLDS_REWARD_SHOP_STRUCT", currencyName = "anima",
         currencyVar = "CURRENCY_SWORLDS",
+        headerObj = id.Obj.SWORLDS_REWARD_CURRENCY, -- Shattered anima
         owned = {
             SWORLDS_REWARD_OUTFIT = "SWORLDS_OUTFIT_UNLOCKED",
             SWORLDS_REWARD_PET_CURRENCY = "SWORLDS_CURRENCY_PET_STAGE_UNLOCKED>=1",
@@ -177,6 +182,7 @@ local SHOPS = {
     {
         name = "Waiko", struct = "ELR1_REWARD_SHOP_STRUCT", currencyName = "chimes",
         currencyVar = "CURRENCY_ARC_CHIMES",
+        headerObj = id.Obj.ELR1_CURRENCY, -- Chimes, as in the currency pouch
         tabs = { "unlocks", "equipment", "customisations", "customizations", "cosmetics" },
         owned = {
             ELR1_REWARD_STRUCT_COOKING_FIRE_UNLOCK = "ELR1_REWARD_COOKING_FIRE_UNLOCKED",
@@ -213,7 +219,7 @@ local SHOPS = {
         -- the reroll token are left out.
         name = "Raid Rewards", struct = "RAID1_REWARD_SHOP", currencyName = "teci",
         currencyVar = "CURRENCY_MAZCAB_TECI",
-        headerObj = 35201, -- teci (the shop's rewardshop_currency_obj)
+        headerObj = id.Obj.RAID1_CURRENCY, -- teci (the shop's rewardshop_currency_obj)
         tabs = { "abilities" },
         skip = { "RAID1_REWARD_REROLL_PURCHASE", "RAID1_REWARD_TRADEABLE_ABILITY" },
         owned = {

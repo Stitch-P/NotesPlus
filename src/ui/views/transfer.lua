@@ -1,6 +1,7 @@
 local Components = require("src/ui/shared/components")
 local Base = require("src/ui/views/view")
 local Notes = require("src/notes/notes")
+local Settings = require("src/core/settings")
 local ShareSelection = require("src/notes/share_selection")
 local TextLayout = require("src/ui/shared/text_layout")
 local WordWrap = require("src/ui/shared/word_wrap")
@@ -12,7 +13,7 @@ Transfer.__index = Transfer
 setmetatable(Transfer, {__index = Base})
 local SHARE_MAX_LENGTH = ShareSelection.LIMIT
 local MUTED = 0xB7B1A7FF
-local label, noteFont, editorFrame = Base.Label, Base.NoteFont, Base.EditorFrame
+local label, editorFrame = Base.Label, Base.EditorFrame
 
 local function normalizeLineEndings(text)
     return text:gsub("\r\n", "\n"):gsub("\r", "\n")
@@ -51,10 +52,10 @@ end
 function Transfer:InvalidatePreview(clearSelection)
     self.previewVisible = false
     if self.preview then
-        self.preview.root.hidden = true
-        if clearSelection ~= false then
-            self.preview.plan, self.preview.source, self.preview.destination = nil, nil, nil
-            self.preview.entries, self.preview.selected, self.preview.selectedCount = {}, {}, 0
+        if clearSelection == false then self.preview.root.hidden = true
+        else
+            self.preview:Destroy()
+            self.preview = nil
         end
     end
     if clearSelection ~= false then self.importSourceText = nil end
@@ -209,7 +210,7 @@ function Transfer:RenderTransfer()
     local instruction = label(self.surface, importing and "Paste shared notes or copied note text."
         or "Click the text, then press Ctrl+A and Ctrl+C.", 8, 6, width, instructionHeight, MUTED)
     instruction.hidden = importing and compactHeight
-    local fontName = noteFont(self.settings)
+    local fontName = Settings.NoteInputFont(self.settings)
     local font = config.Font[fontName]
     local frameWidth = width - 24
     local textWidth = math.max(1, frameWidth - 32)

@@ -199,7 +199,7 @@ function Picker:_EnsureTargets()
                     entry.status.clickthrough = true
                     entry.root = entry.status
                 else
-                    entry.control = prettyui.TextField.new(self.view.content, Components.Options({width = self.cellWidth - 8,
+                    entry.control = Components.TextField(self.view.content, {width = self.cellWidth - 8,
                         height = 26, text = self.targets[key], maxLength = 16,
                         font = id.Font.MUSEO_SANS_13PT_REGULAR,
                         placeholder = (self.category == "Clues" or option.clueShop) and tostring(option.defaultTarget or (option.kind == "item" and "1" or "Target"))
@@ -208,7 +208,7 @@ function Picker:_EnsureTargets()
                             if self.destroyed then return end
                             self.targets[key] = tostring(content or control:GetText())
                             if self.callbacks.targetChanged then self.callbacks.targetChanged(key, self.targets[key]) end
-                        end}))
+                        end})
                     WindowStyle.ApplyInput(entry.control.root)
                     entry.control.root.text.maxLines = 1
                     entry.control.root.scrollbar.visible = false

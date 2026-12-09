@@ -26,16 +26,15 @@ Cheevos.COMBAT_PETS = "Combat Pets"
 Cheevos.SKILLING_PETS = "Skilling Pets"
 
 -- The pets' achievements, as listed by Jack of All Blades / Jack of All Trades.
-local COMBAT_PET_IDS = { 1215, 1219, 1220, 1230, 3298, 1232, 1233, 1235, 1237, 1238 }
-local SKILLING_PET_IDS = { 1213, 1214, 1216, 1217, 1218, 1221, 1222, 1223, 1224, 1225, 1226, 1227, 1228, 1229, 1231, 1234,
-    1236, 1239, 1240 }
+local COMBAT_PET_IDS = { id.Achievement.CHEEVO_ATTACK_PET, id.Achievement.CHEEVO_CONSTITUTION_PET, id.Achievement.CHEEVO_DEFENCE_PET, id.Achievement.CHEEVO_MAGIC_PET, id.Achievement.CHEEVO_NECROMANCY_PET, id.Achievement.CHEEVO_PRAYER_PET, id.Achievement.CHEEVO_RANGED_PET, id.Achievement.CHEEVO_SLAYER_PET, id.Achievement.CHEEVO_STRENGTH_PET, id.Achievement.CHEEVO_SUMMONING_PET }
+local SKILLING_PET_IDS = { id.Achievement.CHEEVO_AGILITY_PET, id.Achievement.CHEEVO_ARCHAEOLOGY_PET, id.Achievement.CHEEVO_CONSTRUCTION_PET, id.Achievement.CHEEVO_COOKING_PET, id.Achievement.CHEEVO_CRAFTING_PET, id.Achievement.CHEEVO_DIVINATION_PET, id.Achievement.CHEEVO_DUNGEONEERING_PET, id.Achievement.CHEEVO_FARMING_PET, id.Achievement.CHEEVO_FIREMAKING_PET, id.Achievement.CHEEVO_FISHING_PET, id.Achievement.CHEEVO_FLETCHING_PET, id.Achievement.CHEEVO_HERBLORE_PET, id.Achievement.CHEEVO_HUNTER_PET, id.Achievement.CHEEVO_INVENTION_PET, id.Achievement.CHEEVO_MINING_PET, id.Achievement.CHEEVO_RUNECRAFTING_PET, id.Achievement.CHEEVO_SMITHING_PET, id.Achievement.CHEEVO_THIEVING_PET, id.Achievement.CHEEVO_WOODCUTTING_PET }
 -- Set once the pet has dropped but not been claimed yet; counts as having it.
 local PET_OWED = { PRAYER = "SKILLPETS_PRAYER_PET_OWED", MAGIC = "SKILLPETS_MAGIC_PET_OWED",
     SUMMONING = "SKILLPETS_SUMMONING_PET_OWED" }
 -- The pet's own item, shown as its picture. The newest pets' items are known; the others are tried by the same naming.
 local PET_OBJECTS = { PRAYER = "SKILLPETS_PRAYER_PET_DROP", MAGIC = "SKILLPETS_MAGIC_PET_DROP",
     SUMMONING = "SKILLPETS_SUMMONING_PET_DROP" }
-local PET_SPRITE_FALLBACK = 30108
+local PET_SPRITE_FALLBACK = id.Sprite.ACHIEVEMENT_ICON_DEFAULT
 
 function Cheevos.isPetGroup(name) return name == Cheevos.COMBAT_PETS or name == Cheevos.SKILLING_PETS end
 
@@ -44,7 +43,7 @@ function Cheevos.isPetGroup(name) return name == Cheevos.COMBAT_PETS or name == 
 Cheevos.GIM_GROUP = "Group Ironman"
 Cheevos.GIM_TIERS = "Journey Tiers"
 Cheevos.GIM_TASKS = "Tasks"
-Cheevos.GIM_ICON = 33651 -- the Group Ironman helmet (Journey Tier 0's picture)
+Cheevos.GIM_ICON = id.Sprite.ACHIEVEMENT_ICON_GROUP_IRONMAN_JOURNEY_TIER_0 -- the Group Ironman helmet (Journey Tier 0's picture)
 local GIM_ENABLED_VAR = "GROUP_IRONMAN_ENABLED"
 local GIM_SIZE_VAR = "GROUP_IRONMAN_CACHE_GROUP_SIZE"
 -- The group's running totals, for the total level / Quest Points tasks.
@@ -88,7 +87,7 @@ Cheevos.TITLES_GROUP = "Titles"
 Cheevos.TITLES_ACHIEVEMENTS = "Achievements"
 Cheevos.TITLES_REWARDS = "Events and rewards"
 local TitleData = require("src/tracking/data/titles")
-local TITLE_SPRITE = 30108
+local TITLE_SPRITE = id.Sprite.ACHIEVEMENT_ICON_DEFAULT
 
 -- Slayer > Slayer Codex: every monster an ushabti can capture. Monster at codex position p is captured once bit
 -- (p - 1) % 32 of SLAYER_CODEX_<n> is set (data/slayer_codex.lua).
@@ -97,9 +96,14 @@ local CodexData = require("src/tracking/data/slayer_codex")
 Cheevos.CODEX_OBJECT, Cheevos.USHABTI_OBJECT = CodexData.CODEX, CodexData.USHABTI
 function Cheevos.isCodexGroup(name) return name == Cheevos.CODEX_GROUP end
 
+local function codexPosition(row)
+    local group = tonumber(row[2]:match("%d+$"))
+    return (group - 1) * 32 + row[3] + 1
+end
+
 -- Ports > Scrolls: the player-owned ports scrolls, each done once all four of its pieces are found.
 Cheevos.SCROLLS_GROUP = "Scrolls"
-Cheevos.SCROLL_SPRITE = 15701 -- the voyage scroll icon (pop_voyage_scroll_icons' default)
+Cheevos.SCROLL_SPRITE = id.Sprite.AIF_POP_CARGO_ICONS_34X34_28 -- the voyage scroll icon (pop_voyage_scroll_icons' default)
 local ScrollData = require("src/tracking/data/pop_scrolls")
 function Cheevos.isScrollGroup(category, name) return category == "Ports" and name == Cheevos.SCROLLS_GROUP end
 
@@ -112,7 +116,7 @@ Cheevos.VARROCK_STATUE = "Statue of Dahmaroc" -- the Varrock section (and its go
 -- Varrock's sections: the statue and the Varrock Museum's kudos (VM_KUDOS, at most 198 - the "Kudos to You" achievement).
 Cheevos.VARROCK_STATUE_SECTION, Cheevos.KUDOS_SECTION = "Statue of Dahmaroc", "Museum Kudos"
 Cheevos.KUDOS_KEY, Cheevos.KUDOS_VAR, Cheevos.KUDOS_MAX = "varrock-kudos", "VM_KUDOS", 198
-Cheevos.VARROCK_TASK_SPRITE = 4383 -- the Varrock area tasks' icon
+Cheevos.VARROCK_TASK_SPRITE = id.Sprite.SHIELDS_4 -- the Varrock area tasks' icon
 function Cheevos.kudosOption()
     return { kind = "kudos", key = Cheevos.KUDOS_KEY, label = "Museum kudos", varName = Cheevos.KUDOS_VAR,
         defaultTarget = Cheevos.KUDOS_MAX, spriteName = "#" .. Cheevos.VARROCK_TASK_SPRITE,
@@ -121,7 +125,7 @@ end
 Cheevos.PRIF_GROUP = "Prifddinas"
 Cheevos.PRIF_STATUE = "Statue of Rhiannon"
 -- The statues' "list" items, worn by their notes.
-Cheevos.VARROCK_STATUE_OBJECT, Cheevos.PRIF_STATUE_OBJECT = 15520, 32154
+Cheevos.VARROCK_STATUE_OBJECT, Cheevos.PRIF_STATUE_OBJECT = id.Obj.STATUE_LIST, id.Obj.ELFCITY_STATUE_LIST
 function Cheevos.isStatueGroup(group, sub)
     return group == Cheevos.VARROCK_GROUP and sub ~= Cheevos.KUDOS_SECTION or group == Cheevos.PRIF_GROUP and sub == Cheevos.PRIF_STATUE
 end
@@ -133,11 +137,11 @@ function Cheevos.statueSection(group, sub)
 end
 -- A real variable the note can carry; these goals read achievements, not a variable.
 -- Your Archaeology qualification: 1 Intern, 2 Assistant, 3 Associate, 4 Professor, 5 Guildmaster.
-Cheevos.QUALIFICATION_VAR = "-46469"
+Cheevos.QUALIFICATION_VAR = "ARCH_QUALIFICATION"
 Cheevos.PLACEHOLDER_VAR = "RAND_REWARD_TOKENS"
 
 local PREFIX = "cheevo:"
-local KILI_SPRITE_FALLBACK = 30937
+local KILI_SPRITE_FALLBACK = id.Sprite.SKILL_ICON_NECROMANCY_52PX_0
 
 local function objectId(name)
     if type(name) == "number" then return name >= 0 and name or nil end
@@ -180,6 +184,12 @@ local function achievementDone(config)
     local okFlag, flag = pcall(function() return achievement.isComplete end)
     if okFlag and type(flag) == "boolean" then return flag end
     return nil
+end
+
+-- The sprite the game shows for an achievement (by config name or id), or nil.
+local function achievementSprite(config)
+    local sprite = ConfigReader.Field(ConfigReader.Achievement(config), "spriteID")
+    return type(sprite) == "number" and sprite > 0 and sprite or nil
 end
 
 local sections, byKey
@@ -329,7 +339,9 @@ end
 -- list could be read.
 local function musicTrackList()
     local found, live = {}, false
-    for _, number in ipairs(MusicData.TRACKS) do found[number] = true end
+    for _, flag in ipairs(MusicData.TRACKS) do
+        found[tonumber(flag:sub(#MusicData.VAR_PREFIX + 1))] = flag
+    end
     local enum = ConfigReader.Enum(MusicData.ENUM)
     if enum then
         for number = 0, MusicData.LAST + MusicData.SCAN_PAST do
@@ -337,13 +349,15 @@ local function musicTrackList()
             name = type(name) == "string" and name:match("^%s*(.-)%s*$") or ""
             if name ~= "" then
                 live = true
-                if not found[number] and not MusicData.SKIPPED[number] and Vars.resolveVar(MusicData.VAR_PREFIX .. number) then found[number] = true end
+                local flag = MusicData.VAR_PREFIX .. number
+                if not found[number] and not MusicData.SKIPPED[flag] and Vars.resolveVar(flag) then found[number] = flag end
             end
         end
     end
     local list = {}
     for number in pairs(found) do list[#list + 1] = number end
     table.sort(list)
+    for index, number in ipairs(list) do list[index] = found[number] end
     return list, live
 end
 
@@ -359,8 +373,7 @@ local function addMusic()
     musicLive = live
     local known = {}
     for _, entry in ipairs(musicEntries) do known[entry.flag] = true end
-    for _, number in ipairs(list) do
-        local flag = MusicData.VAR_PREFIX .. number
+    for _, flag in ipairs(list) do
         if not known[flag] then musicEntries[#musicEntries + 1] = { flag = flag, track = true } end
     end
 end
@@ -427,17 +440,14 @@ end
 local function partDone(part)
     if part.gim then return gimDone(part.gim) end
     if part[4] then return achievementDone(part[4]) end
-    local value = Vars.readEntry(Vars.resolveVar(tostring(part[2])))
+    local value = Vars.readEntry(Vars.resolveVar(part[2]))
     if value == nil then return nil end
-    if part[3] then return math.floor((value % 4294967296) / 2 ^ part[3]) % 2 == 1 end
     return value >= 1
 end
 
 local function readNumber(variable)
     return Vars.readEntry(Vars.resolveVar(tostring(variable)))
 end
-
-local function bitSet(value, bit) return math.floor((value % 4294967296) / 2 ^ bit) % 2 == 1 end
 
 -- { current, target, unit } for the measure behind a qualification sub achievement, or nil when it can't be read.
 local function measure(spec)
@@ -457,13 +467,6 @@ local function measure(spec)
         for _, variable in ipairs(spec[2]) do
             local value = readNumber(variable)
             if value ~= nil then readable = true; if value >= 1 then total = total + 1 end end
-        end
-        return readable and { math.min(total, spec[3]), spec[3] } or nil
-    elseif kind == "bits" then
-        local total, readable = 0, false
-        for _, pair in ipairs(spec[2]) do
-            local value = readNumber(pair[1])
-            if value ~= nil then readable = true; if bitSet(value, pair[2]) then total = total + 1 end end
         end
         return readable and { math.min(total, spec[3]), spec[3] } or nil
     elseif kind == "qual" then
@@ -597,9 +600,9 @@ function build()
     end
     sections[Cheevos.CODEX_GROUP] = {}
     for _, row in ipairs(CodexData.MONSTERS) do
-        local position = (row[2] - 1) * 32 + row[3] + 1
+        local position = codexPosition(row)
         add(Cheevos.CODEX_GROUP, { config = "codex_" .. position, name = row[1], obj = row[4],
-            flag = CodexData.VAR_PREFIX .. row[2] .. "&" .. row[3], doneText = "Captured", notDoneText = "Not captured yet",
+            flag = row[2] .. "&" .. row[3], doneText = "Captured", notDoneText = "Not captured yet",
             description = "Capture this monster's soul in an ushabti for the Slayer Codex." })
     end
     sections[Cheevos.HOM_BOTS] = {}
@@ -612,11 +615,13 @@ function build()
     sections[Cheevos.GIM_TIERS], sections[Cheevos.GIM_TASKS] = {}, {}
     for _, tier in ipairs(GimData.TIERS) do
         local parts = {}
+        -- Tasks show their tier's picture (the tier achievement's sprite).
+        local sprite = achievementSprite(tier.id)
         for _, task in ipairs(tier.tasks) do
             parts[#parts + 1] = { task[2], nil, nil, task[1], gim = task }
-            add(Cheevos.GIM_TASKS, { config = task[1], name = tier.name .. ": " .. task[2], sprite = tier.sprite, gim = task })
+            add(Cheevos.GIM_TASKS, { config = task[1], name = tier.name .. ": " .. task[2], sprite = sprite, gim = task })
         end
-        add(Cheevos.GIM_TIERS, { config = tier.id, name = tier.name, sprite = tier.sprite, description = tier.description,
+        add(Cheevos.GIM_TIERS, { config = tier.id, name = tier.name, sprite = sprite, description = tier.description,
             parts = parts, noun = "tasks" })
     end
     for section, ids in pairs({ [Cheevos.COMBAT_PETS] = COMBAT_PET_IDS, [Cheevos.SKILLING_PETS] = SKILLING_PET_IDS }) do
@@ -723,7 +728,7 @@ function Cheevos.codexForTask(taskType)
     elseif CodexData.TASK_GROUPS[taskType] then
         if not codexByName then
             codexByName = {}
-            for _, row in ipairs(CodexData.MONSTERS) do codexByName[row[1]] = (row[2] - 1) * 32 + row[3] + 1 end
+            for _, row in ipairs(CodexData.MONSTERS) do codexByName[row[1]] = codexPosition(row) end
         end
         for _, name in ipairs(CodexData.TASK_GROUPS[taskType]) do positions[#positions + 1] = codexByName[name] end
     end
@@ -802,7 +807,7 @@ local function optionOf(entry, rank)
         kind = "cheevo", key = entry.key, label = entry.name, noVariable = true, defaultTarget = 1,
         rank = rank, description = description(entry), objId = object,
         preview = entry.title and titleDisplay(entry) or nil, markup = entry.title and titleDisplay(entry) or nil,
-        spriteName = not object and ("#" .. (skillSprite or entry.sprite or (entry.pet and PET_SPRITE_FALLBACK or KILI_SPRITE_FALLBACK))) or nil,
+        spriteName = not object and ("#" .. (skillSprite or entry.sprite or achievementSprite(entry.config) or (entry.pet and PET_SPRITE_FALLBACK or KILI_SPRITE_FALLBACK))) or nil,
     }
 end
 

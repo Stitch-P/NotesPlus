@@ -24,11 +24,11 @@ Camp.CAPE_RACK = "Skillcape Rack"
 local CAPE_RACK_VAR = "DINO_BASE_CAMP_SKILLCAPE_STAND_STATE"
 local CAPE_RACK_LODGE_TIER = 3 -- the rack can only be used with the Player Lodge at tier 3
 local RackData = require("src/tracking/data/skillcape_rack")
-local DEFAULT_CAPE = 9777 -- the Thieving cape, for the picker's picture while the rack is empty
+local DEFAULT_CAPE = id.Obj.SKILLCAPE_THIEVING -- the Thieving cape, for the picker's picture while the rack is empty
 -- A single note: whether a helmet is stored on the base camp's Slayer Helmet Stand (which helmet can't be read yet).
 Camp.HELM_STAND = "Slayer Helmet Stand"
 local HELM_STAND_VAR = "DINO_BASE_CAMP_SLAYER_STAND_STATE" -- 0 not built, 1 ready, 2 helmet on the stand
-local HELM_STAND_OBJ = 40377 -- a slayer helmet, for the note's picture
+local HELM_STAND_OBJ = id.Obj.SLAYER_HELMET_ALLCOMBATS_TIER4 -- a slayer helmet, for the note's picture
 -- Dream of Iaia: the same six resources, kept in quest variables (the quest's permanent store) instead of at the camp.
 -- Stone starts at the lowest whole number a variable can hold (-2147483648), so its amount is how far above that it is.
 local IAIA_VARS = { WOOD = "QUEST_EGW_FINALE_PERM_8", VINES = "QUEST_EGW_FINALE_PERM_9", LEAVES = "QUEST_EGW_FINALE_PERM_4",
@@ -142,11 +142,21 @@ local function idOf(value)
     return type(id) == "number" and id or nil
 end
 
+local function namedRowSuffix(value, suffixes, prefix, alternative)
+    if type(value) ~= "number" then return nil end
+    local rows = ConfigReader.Field(id, "DBRow")
+    for _, suffix in ipairs(suffixes) do
+        if ConfigReader.Field(rows, prefix .. suffix) == value
+            or alternative and ConfigReader.Field(rows, alternative .. suffix) == value then
+            return suffix
+        end
+    end
+end
+
 -- Which of the six resources a cost refers to (the row in the building's cost columns), by its row's name.
 local function resourceOf(value)
     local row = rowOf(value)
-    -- The six resource rows are ids 1726 to 1731, in this order; used when the row itself can't be read.
-    if not row then return type(value) == "number" and RESOURCES[value - 1725] or nil end
+    if not row then return namedRowSuffix(value, RESOURCES, "DINO_BASE_CAMP_RESOURCE_") end
     local found = (tostring(ConfigReader.Field(row, "configName") or "") .. " " .. tostring(ConfigReader.Value(row, 2) or "")):upper()
     for _, suffix in ipairs(RESOURCES) do
         if found:find(suffix, 1, true) then return suffix end
@@ -158,8 +168,7 @@ end
 local function buildingOf(value)
     local row = rowOf(value)
     local name = row and ConfigReader.Field(row, "configName")
-    -- The building rows are ids 1732 to 1740, in this order.
-    if type(name) ~= "string" then return type(value) == "number" and BUILDINGS[value - 1731] or nil end
+    if type(name) ~= "string" then return namedRowSuffix(value, BUILDINGS, "DINO_BASE_CAMP_BUILDING_", "DINO_BASE_CAMP_") end
     name = name:upper():gsub("^DINO_BASE_CAMP_BUILDING_", ""):gsub("^DINO_BASE_CAMP_", "")
     for _, suffix in ipairs(BUILDINGS) do
         if name == suffix then return suffix end

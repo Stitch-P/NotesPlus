@@ -1,6 +1,6 @@
 -- Combat achievements, read from the game's own achievements: the boss achievement categories, the ones carrying a
--- Combat Mastery tier icon and a mechanical, speed or fun challenge name, grouped by the boss (sub category) they
--- belong to. The baked list in data/combat_achievements.lua stays the base; challenges the game has added since turn up
+-- Combat Mastery tier icon and a mechanical, speed or fun challenge name, plus every boss's kill count achievements
+-- (..._KILLS_I to VI, and CHEEVO_HM_..._KILLS_ for hard mode), grouped by the boss (sub category) they belong to. The baked list in data/combat_achievements.lua stays the base; challenges the game has added since turn up
 -- as extra entries, and a boss the plugin doesn't know yet gets a group of its own.
 
 local ConfigReader = require("src/tracking/core/config_reader")
@@ -17,6 +17,12 @@ local function isChallenge(name)
     end
     return false
 end
+
+-- CHEEVO_BLOOD_KNIGHT_BOSS_KILLS_V, CHEEVO_HM_BLOOD_KNIGHT_BOSS_KILLS_V.
+local function isKillCount(name)
+    return name:match("^CHEEVO_.+_KILLS_[IVX]+$") ~= nil
+end
+CombatSource.isKillCount = isKillCount
 
 local function categoryName(value)
     if type(value) ~= "number" or value < 0 then return nil end
@@ -82,16 +88,38 @@ function CombatSource.Load(baked, tierSprites)
     local have = {}
     for configName in pairs(bossOfName) do have[configName] = true end
 
-    local report = { newBosses = {}, newAchievements = {} }
+    -- A boss's own name, from its boss slayer achievement in the same sub category (BSLAY_EGWD_BIK_BOSS = "Croesus").
+    local bossSlayerName = {}
     for _, entry in ipairs(list) do
         local configName = type(entry.name) == "string" and entry.name:upper()
-        if configName and not have[configName] and isChallenge(configName) then
+        if configName and configName:sub(1, 6) == "BSLAY_" then
+            local name = ConfigReader.Field(entry.achievement, "name")
+            local sub = ConfigReader.Field(entry.achievement, "subCategory")
+            if type(name) == "string" and name ~= "" and sub ~= nil then bossSlayerName[sub] = bossSlayerName[sub] or name end
+        end
+    end
+
+    local report = { newBosses = {}, newAchievements = {}, killCounts = 0 }
+    for _, entry in ipairs(list) do
+        local configName = type(entry.name) == "string" and entry.name:upper()
+        local kills = configName and isKillCount(configName)
+        if configName and not have[configName] and (kills or isChallenge(configName)) then
             local achievement = entry.achievement
             local sprite = ConfigReader.Field(achievement, "spriteID")
             local category = ConfigReader.Field(achievement, "category")
-            if tierSprites[sprite] and categories[category] then
-                local sub = ConfigReader.Field(achievement, "subCategory")
+            local sub = ConfigReader.Field(achievement, "subCategory")
+            -- Kill counts carry no Combat Mastery icon. They are only taken for a boss: one we list, or one the game
+            -- has a boss slayer achievement for, skilling bosses (Croesus, the Gate of Elidinis) included. That leaves
+            -- out "Who's the Boss?", a total across every boss.
+            local wanted
+            if kills then wanted = bossOfSub[sub] or bossSlayerName[sub]
+            else wanted = categories[category] and tierSprites[sprite] end
+            if wanted then
                 local boss = bossOfSub[sub]
+                if not boss and kills then
+                    boss = bossSlayerName[sub]
+                    bossOfSub[sub] = boss
+                end
                 if not boss then
                     local label = categoryName(sub)
                     boss = label and prettify((label:gsub("^SUB_", ""))) or ("Boss " .. tostring(sub))
@@ -106,7 +134,8 @@ function CombatSource.Load(baked, tierSprites)
                 end
                 group[#group + 1] = configName
                 have[configName] = true
-                report.newAchievements[#report.newAchievements + 1] = configName
+                if kills then report.killCounts = report.killCounts + 1
+                else report.newAchievements[#report.newAchievements + 1] = configName end
             end
         end
     end

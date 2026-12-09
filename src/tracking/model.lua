@@ -35,6 +35,7 @@ local Objects = require("src/tracking/core/objects")
 local Registry = require("src/tracking/core/registry").Registry
 local CollectionFormat = require("src/tracking/core/collection_format")
 local Clock = require("src/tracking/core/game_clock")
+local stripInlineSprites = require("src/core/safe_values").StripInlineSprites
 
 local Tracking = {}
 Tracking.MAX_COLLECTION_ITEMS = 60
@@ -145,10 +146,16 @@ local function quantityKind(category, group, option)
         or kind == "camp" and not option and type(group) == "table" and (group.sub == Camp.RESOURCES or group.sub == Camp.IAIA) then return "stock" end
 end
 
+-- Amounts where a typed number is a total to reach (what you already have counts), not an increase from now.
+local function totalTarget(category, group, option)
+    return category == "Currencies" or collectionKind(category, group) == "resource"
+        or option and Camp.isIaiaKey(option.key) or not option and type(group) == "table" and group.sub == Camp.IAIA
+end
+
 function Tracking.CollectionHint(category, group, option)
     local kind = quantityKind(category, group, option)
     if kind == "drop" then return "Leave targets blank to count one lifetime drop. Enter a number to count new drops from now" end
-    if kind == "stock" and type(group) == "table" and group.sub == Camp.IAIA then
+    if kind == "stock" and totalTarget(category, group, option) then
         return "Enter the total you want to reach. What you already have counts towards it."
     end
     if kind == "stock" then return "Leave targets blank to count one you already have. Enter a number to track an increase from your current quantity." end
@@ -372,6 +379,10 @@ function Tracking.Normalize(saved, collectionItem)
             if not boundedText(value, maximum, key == "variable") then return nil, "Invalid tracking " .. key .. "." end
             copy[key] = value
         end
+    end
+    if copy.label then
+        local label = stripInlineSprites(copy.label)
+        copy.label = label ~= "" and label or nil
     end
     if copy.category == "Skills" and copy.group == "Level" then copy.group = nil end
     if saved.skill ~= nil then
@@ -888,15 +899,50 @@ function Tracking.RecipeOptions()
     return options
 end
 
-function Tracking.Options(category, group)
+local sameOption
+
+local function savedTrackingOption(tracking)
+    local saved = Tracking.Normalize(tracking)
+    if not saved then return nil end
+    return {key = saved.key or "saved:" .. (saved.skill or saved.variable), label = saved.label or saved.variable,
+        kind = saved.skill and "skill" or "saved", savedTracking = saved, skill = saved.skill,
+        varName = saved.variable, iconObj = saved.iconObj, iconSprite = saved.iconSprite,
+        noIcon = saved.noIcon, description = Tracking.Description(saved)}
+end
+
+function Tracking.CanTrackCombat(group, option, saved)
+    if option.variable then
+        option = {key = option.key, varName = option.variable, taskVars = option.vars or {option.variable}, defaultTarget = option.target}
+    end
+    local groupName = type(group) == "table" and group.name or group
+    if saved and saved.group == groupName and sameOption(saved, "Combat", option) or not Combat.isComplete(option) then return true end
+    return false, "Achievement already completed."
+end
+
+function Tracking.Options(category, group, saved)
+    if not category then return {} end
     group = groupFrom(category, group)
     local cacheKey = category .. ":" .. (group and (group.name .. (group.sub and ("/" .. group.sub) or "")) or "")
     local options = {}
+    local allAchievementsComplete = false
     if category == "Bossing" or category == "Combat" then
         options = group and (category == "Bossing" and Bossing.bossOptions(group) or Combat.options(group)) or {}
+        if category == "Combat" then
+            -- Achievements you've already finished aren't worth tracking, so leave them out.
+            local previous = saved and saved.category == "Combat" and group and saved.group == group.name and saved or nil
+            local open, found = {}, false
+            for _, option in ipairs(options) do
+                local retained = sameOption(previous, category, option)
+                found = found or retained
+                if retained or not Combat.isComplete(option) then open[#open + 1] = option end
+            end
+            allAchievementsComplete = #options > 0 and #open == 0
+            options = open
+            if previous and not found then options[#options + 1] = savedTrackingOption(previous) end
+        end
         for _, option in ipairs(options) do
             option.key = option.key or option.varName
-            if category == "Combat" then option.description = Combat.description(option.varName) end
+            if category == "Combat" and not option.savedTracking then option.description = Combat.description(option.key) end
         end
     elseif category == "Clues" then
         for _, option in ipairs(Clues.sorted()) do
@@ -908,7 +954,10 @@ function Tracking.Options(category, group)
             end
             -- The reward shop is offered under Unlocks (it is listed here only for notes made before it moved).
             local shopPiece = option.kind == "piece"
-            if not owned and (group and option.group == group.name or not group and not shopPiece) then options[#options + 1] = option end
+            -- An item several clue tiers give is listed once when no section is chosen.
+            if not owned and (group and option.group == group.name or not group and not shopPiece and not option.duplicate) then
+                options[#options + 1] = option
+            end
         end
         for _, option in ipairs(options) do
             option.key = option.kind == "piece" and (option.piece.owned or option.piece.key)
@@ -921,7 +970,13 @@ function Tracking.Options(category, group)
     elseif category == "Ports" then
         options = group and Cheevos.isScrollGroup(category, group.name) and Cheevos.options(Cheevos.SCROLLS_GROUP) or Ports.options(group)
     elseif category == "Invention" then
-        options = Invention.options(group)
+        -- Research you've already unlocked isn't worth tracking, so leave it out. A blueprint whose variable can't be
+        -- read yet stays listed.
+        for _, option in ipairs(Invention.options(group)) do
+            local bit = option.kind == "blueprint" and Invention.bitOf(option.key)
+            local value = bit and readVariable(option.varName) or nil
+            if not (value ~= nil and Invention.readBit(value, bit) == 1) then options[#options + 1] = option end
+        end
     elseif category == "Slayer" then
         options = group and group.name == SlayerTask.GROUP and SlayerTask.options()
             or group and Cheevos.isCodexGroup(group.name) and Cheevos.options(Cheevos.CODEX_GROUP) or Slayer.options(group)
@@ -983,7 +1038,7 @@ function Tracking.Options(category, group)
         return left == right and a.key < b.key or left < right
     end)
     for _, saved in ipairs(optionCache[cacheKey] or {}) do options[#options + 1] = saved end
-    return options
+    return options, allAchievementsComplete
 end
 
 function Tracking.DefaultTarget(category, group, option)
@@ -1007,6 +1062,8 @@ function Tracking.TargetPolicy(category, option)
     if kind == "crew" or kind == "goal" or kind == "journal" or kind == "raven" or kind == "scheduled" or kind == "necro" or kind == "stand" then
         return true, option.defaultTarget
     end
+    -- Kill count achievements need a set number of kills; every other combat achievement is done once.
+    if category == "Combat" and option.defaultTarget then return true, option.defaultTarget end
     if category == "Combat" or category == "Quests" or kind == "slayertask" or kind == "blueprint" or kind == "area" then
         return true, 1
     end
@@ -1033,6 +1090,7 @@ function Tracking.Hint(category, group, option)
     local hint = Tracking.CollectionHint(category, group, option)
     if hint then return hint end
     if skillLevels(category, group) then return Tracking.IsSkillXP(category, group) and "Total XP to reach, including XP you already have." or "Target level from 1 to " .. maxSkillLevel(option) .. "." end
+    if category == "Combat" and option and option.defaultTarget then return "Reach the kill count this achievement needs." end
     if category == "Combat" then return "Complete this combat achievement." end
     if option and option.kind == "blueprint" then return "Unlock this blueprint." end
     if option and option.kind == "area" then return "Complete this Slayer log." end
@@ -1087,7 +1145,7 @@ function Tracking.Hint(category, group, option)
     return "Target number above zero."
 end
 
-local function sameOption(previous, category, option)
+function sameOption(previous, category, option)
     if not previous or previous.category ~= category then return false end
     if category == "Skills" and option.savedTracking and previous.group ~= option.savedTracking.group then return false end
     if previous.items and not (option.savedTracking and option.savedTracking.items) then return false end
@@ -1292,8 +1350,8 @@ function Tracking.Build(category, group, option, targetText, previous)
                 end
             end
         elseif quantity then
-            -- Dream of Iaia amounts are a total to reach, not an increase from now.
-            if text ~= "" and not Camp.isIaiaKey(option.key) then
+            -- Dream of Iaia, currency and Ports resource amounts are a total to reach, not an increase from now.
+            if text ~= "" and not totalTarget(category, group, option) then
                 if sameOption(previous, category, option) and previous.base ~= nil then
                     tracking.base = previous.base
                 else
@@ -1653,14 +1711,17 @@ function Tracking.Bulk(category, group, existing)
     local found, result, skipped = {}, {}, 0
     for _, saved in ipairs(existing or {}) do
         local tracking = saved.tracking or saved
-        if type(tracking.variable) == "string" and tracking.variable ~= "" then found[tracking.variable] = true end
+        -- Kill count achievements share their boss's kill count variable, so they are told apart by key.
+        local id = tracking.key or tracking.variable
+        if type(id) == "string" and id ~= "" then found[id] = true end
     end
     if category ~= "Combat" then return result, skipped end
     for _, option in ipairs(Tracking.Options(category, group)) do
         if option.kind == "item" then
             local tracking, label = Tracking.Build(category, group, option, "")
-            if tracking and not found[tracking.variable] then
-                found[tracking.variable] = true
+            local id = tracking and (tracking.key or tracking.variable)
+            if tracking and not found[id] then
+                found[id] = true
                 result[#result + 1] = {tracking = tracking, label = label}
             else skipped = skipped + 1 end
         end
@@ -1747,7 +1808,7 @@ local function countParts(parts)
     return readable and done or nil
 end
 
-function Tracking.Read(tracking, includeSlots)
+function Tracking.Read(tracking, includeSlots, itemProgress)
     if not tracking then return nil end
     if tracking.floorVars then return floorLine(tracking) end
     if Cheevos.isKey(tracking.key) and not tracking.items then return Cheevos.progress(tracking.key) end
@@ -1786,6 +1847,7 @@ function Tracking.Read(tracking, includeSlots)
         slots = includeSlots and {} or nil
         for index, item in ipairs(tracking.items) do
             local status = Tracking.Read(item)
+            if itemProgress then itemProgress[item] = status end
             if slots then
                 local slot = {key = item.key or item.skill or item.variable, label = item.label or item.skill or item.variable}
                 if status.current ~= nil then slot.complete = status.complete == true end
@@ -1793,12 +1855,13 @@ function Tracking.Read(tracking, includeSlots)
             end
             if status.current == nil then
                 current = nil
-                if not slots then break end
+                if not slots and not itemProgress then break end
             elseif current ~= nil and status.complete then current = current + 1 end
             partial = partial + (status.fraction or 0)
         end
-        -- Component collections fill the bar by quantity, so 34/50 shows progress before it's complete.
-        if current and (tracking.category == "Invention" or tracking.category == "Currencies" or counted(tracking.category) or Tracking.IsSkillXP(tracking.category, tracking.group)) and #tracking.items > 0 then
+        -- Component collections fill the bar by quantity, so 34/50 shows progress before it's complete; several skills
+        -- fill it by how close each skill is to its target.
+        if current and (tracking.category == "Invention" or tracking.category == "Currencies" or counted(tracking.category) or skillLevels(tracking.category, tracking.group)) and #tracking.items > 0 then
             barFraction = partial / #tracking.items
         end
     elseif mining then
@@ -1941,7 +2004,7 @@ local function wantsHogLines(tracking)
 end
 -- Unlocks that come strictly one after another (the Livid Farm spells): "VAR>=N" counts how many you have.
 local IN_ORDER = { LUNARFM_SPELLS_UNLOCKED = true }
-Tracking.LIVID_FARM_GROUP, Tracking.LIVID_FARM_OBJECT = "Livid Farm", 42290
+Tracking.LIVID_FARM_GROUP, Tracking.LIVID_FARM_OBJECT = "Livid Farm", id.Obj.DSF_EXTRA_LIVIDFARM_POINTS
 
 -- The place of an in-order unlock (N of "VAR>=N"), or nil for anything else.
 function Tracking.OrderedTier(tracking)
@@ -1950,8 +2013,8 @@ function Tracking.OrderedTier(tracking)
     return nil
 end
 
-function Tracking.Read(tracking, includeSlots)
-    local result = readTracking(tracking, includeSlots)
+function Tracking.Read(tracking, includeSlots, itemProgress)
+    local result = readTracking(tracking, includeSlots, itemProgress)
     -- An in-order unlock whose turn hasn't come yet (an earlier one is still locked) reads as locked: no progress shown.
     local tier, tierVar = Tracking.OrderedTier(tracking)
     if tier and type(result) == "table" and not result.complete and not tracking.items then
@@ -2065,6 +2128,12 @@ local function collectionIcon(tracking)
     if skillLevels(tracking.category, name) and #tracking.items == 1 then
         return Tracking.Icon(tracking.items[1], true)
     end
+    -- Several skills: the Skills category icon.
+    if skillLevels(tracking.category, name) and #tracking.items > 1 then return Tracking.CategoryIcon("Skills") end
+    -- Ports Resources and Trade Goods notes wear their first item's picture.
+    if tracking.category == "Ports" and (name == "Ports Resources" or name == "Trade Goods") and tracking.items[1] then
+        return Tracking.Icon(tracking.items[1], true)
+    end
     if type(name) ~= "string" then return nil end
     if tracking.category == "Bossing" then
         for _, boss in ipairs(Bossing.groups()) do
@@ -2124,6 +2193,11 @@ function Tracking.Icon(tracking, itemOwn)
     if not itemOwn and tracking.category == "Gathering" and Arch.isGroup(tracking.group) then
         return Skills.skillIconRef(Skills.SKILL_BY_TYPE.ARCHAEOLOGY)
     end
+    -- Prifddinas recipe shop notes wear the Herblore skill icon (each potion keeps its own picture on its tile).
+    if not itemOwn and tracking.category == "Unlocks" and tracking.group == Recipes.GROUP then
+        local first = tracking.items and tracking.items[1] or tracking
+        if Recipes.isKey(first.key) then return Skills.skillIconRef(Skills.SKILL_BY_TYPE.HERBLORE) end
+    end
     -- Reward shops tied to a skill wear its icon (Crux Eqal, the farms: Farming); a shop that is a section of a group
     -- (Anachronia > Dinosaur Farm) is found from its first item.
     if not itemOwn and tracking.category == "Unlocks" then
@@ -2134,6 +2208,27 @@ function Tracking.Icon(tracking, itemOwn)
         if shopSkill and Skills.SKILL_BY_TYPE[shopSkill] then return Skills.skillIconRef(Skills.SKILL_BY_TYPE[shopSkill]) end
         local shopObj = shop and Unlocks.headerObj(shop)
         if shopObj then return shopObj end
+        -- A currency with no item (Soul Wars zeal): its sprite, found by name once the client's sprites are listed.
+        local search = Unlocks.headerSpriteSearch(shop or tracking.group)
+        if search then
+            local sprite = Sprites.findSprite(search, function(record) return not record.name:find("ZEALOT", 1, true) end)
+            if sprite then return {sprite = sprite} end
+        end
+    end
+    -- Clue reward pages wear their tier's sealed clue scroll; the General page wears the Clues icon.
+    if not itemOwn and tracking.category == "Clues" then
+        local page = Clues.pageIcon(tracking.group)
+        if page == "general" then
+            local icon = Tracking.CategoryIcon("Clues")
+            if icon then return icon end
+        elseif page then
+            return page
+        end
+    end
+    -- Clue reward shop notes wear the Clues icon (each item keeps its own picture on its tile).
+    if not itemOwn and clueShop(tracking.category, tracking.group) then
+        local icon = Tracking.CategoryIcon("Clues")
+        if icon then return icon end
     end
     -- Base camp notes (resources and buildings) wear the Anachronia lodestone insignia.
     if not itemOwn and tracking.category == "Unlocks" and tracking.group == Camp.GROUP then
@@ -2302,7 +2397,7 @@ function Tracking.Description(tracking)
         local title = Cheevos.titleDescription(tracking.key)
         if title then return title end
     end
-    return tracking and tracking.category == "Combat" and Combat.description(tracking.variable) or nil
+    return tracking and tracking.category == "Combat" and Combat.description(tracking.key or tracking.variable) or nil
 end
 
 -- A title note's name with all of the game's colours in it, or nil.
@@ -2474,7 +2569,7 @@ function Tracking.CategoryIcon(category)
 end
 
 function Tracking.Selection(tracking)
-    if not tracking then return categories[1], Tracking.Groups(categories[1])[1], nil, "" end
+    if not tracking then return nil, nil, nil, "" end
     -- Titles used to be picked several at a time; a note holding one title reopens as the single goal it is now.
     if tracking.category == "Unlocks" and tracking.group == Cheevos.TITLES_GROUP and type(tracking.items) == "table"
         and #tracking.items == 1 and type(tracking.items[1]) == "table" and tracking.items[1].key then
@@ -2514,7 +2609,7 @@ function Tracking.Selection(tracking)
     local derivedGroup = group and group.sub and group or nil
     local option
     local function find(candidate)
-        for _, entry in ipairs(Tracking.Options(category, candidate)) do
+        for _, entry in ipairs(Tracking.Options(category, candidate, tracking)) do
             if sameOption(tracking, category, entry) then return entry end
         end
     end
@@ -2544,12 +2639,8 @@ function Tracking.Selection(tracking)
     end
     if not option then
         group = group or groups[1]
-        local saved = Tracking.Normalize(tracking)
-        if saved then
-            option = {key = saved.key or "saved:" .. (saved.skill or saved.variable), label = saved.label or saved.variable,
-                kind = saved.skill and "skill" or "saved", savedTracking = saved, skill = saved.skill,
-                varName = saved.variable, iconObj = saved.iconObj, iconSprite = saved.iconSprite,
-                noIcon = saved.noIcon, description = Tracking.Description(saved)}
+        option = savedTrackingOption(tracking)
+        if option and category ~= "Combat" then
             local cacheKey = category .. ":" .. (group and group.name or "")
             optionCache[cacheKey] = optionCache[cacheKey] or {}
             optionCache[cacheKey][#optionCache[cacheKey] + 1] = option
@@ -2666,6 +2757,12 @@ local function allowedVariables()
                 end
             end
         end
+    end
+    -- Finished combat achievements are left out of the lists, but notes made for them still read their variables.
+    local okCombat, bosses = pcall(Combat.groups)
+    for _, boss in ipairs(okCombat and type(bosses) == "table" and bosses or {}) do
+        local okOptions, list = pcall(Combat.options, boss)
+        if okOptions and type(list) == "table" then addNames(set, list, 0, seen, false) end
     end
     addNames(set, Unlocks.variables(), 0, seen, true)
     local okClues, shop = pcall(Clues.shopUnlocks)

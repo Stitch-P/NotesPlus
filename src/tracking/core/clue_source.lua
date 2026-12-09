@@ -1,13 +1,14 @@
--- Treasure Trails data read from the game: the reward items on the clue scroll collection pages
--- (collection_cluescroll_*) and the reward shop entries (the trail17_reward_shop_list enum and the structs it points to).
--- The Clues feature keeps its own lists as the base and adds whatever turns up here that they don't have.
+-- Treasure Trails data read from the game: the reward items on the clue scroll collection pages, one per clue tier
+-- (collection_cluescroll_*: 5 page name, 14 items), and the reward shop entries (the trail17_reward_shop_list enum and
+-- the structs it points to).
 
 local ConfigReader = require("src/tracking/core/config_reader")
 
 local ClueSource = {}
 
 local ROW_PREFIX = "COLLECTION_CLUESCROLL_"
-local ITEMS_COLUMN = 14
+local NAME_COLUMN, ITEMS_COLUMN = 5, 14
+local LOG_ROW, LOG_PAGES = "COLLECTION_LOG_CLUESCROLLS", 8
 local SHOP_STRUCT, SHOP_ENUM = "TRAIL17_REWARD_SHOP_STRUCT", "TRAIL17_REWARD_SHOP_LIST"
 
 local function number(value)
@@ -16,27 +17,41 @@ local function number(value)
     if type(id) == "number" then return id end
 end
 
--- Every reward item on the clue pages: { name = <Obj config name>, obj = <Obj id> }, or nil when unreadable.
-function ClueSource.RewardItems()
-    if not ConfigReader.Available() then return nil end
-    local items, seen, pages = {}, {}, 0
-    for _, entry in ipairs(ConfigReader.TableRows("COLLECTION")) do
-        local rowName = type(entry.name) == "string" and entry.name:upper() or nil
-        if rowName and rowName:sub(1, #ROW_PREFIX) == ROW_PREFIX then
-            pages = pages + 1
-            local column = ConfigReader.Column(entry.row, ITEMS_COLUMN)
-            for _, object in ipairs(column and type(column.values) == "table" and column.values or {}) do
-                local objId = number(object)
-                local objName = ConfigReader.Field(object, "configName")
-                if objId and type(objName) == "string" and objName ~= "" and not seen[objId] then
-                    seen[objId] = true
-                    items[#items + 1] = { name = objName:upper(), obj = objId }
-                end
-            end
+local function objectsOn(row)
+    local items = {}
+    local column = ConfigReader.Column(row, ITEMS_COLUMN)
+    for _, object in ipairs(column and type(column.values) == "table" and column.values or {}) do
+        local objId = number(object)
+        local objName = ConfigReader.Field(object, "configName")
+        if objName == nil and objId then objName = ConfigReader.Field(ConfigReader.Config("Obj", objId), "configName") end
+        if objId and type(objName) == "string" and objName ~= "" then
+            items[#items + 1] = { name = objName:upper(), obj = objId }
         end
     end
-    if pages < 3 or #items < 50 then return nil end
     return items
+end
+
+-- The clue scroll collection pages in the game's order, one per clue tier plus General:
+-- { { name = "Easy clue rewards", items = { { name = <Obj config name>, obj = <Obj id> } } } }, or nil when unreadable.
+-- The order and the pages come from the clue scrolls collection log row; the *_COMPLETE rows repeat a tier's page and
+-- aren't listed there.
+function ClueSource.RewardPages()
+    if not ConfigReader.Available() then return nil end
+    local log = ConfigReader.Row(LOG_ROW)
+    local column = log and ConfigReader.Column(log, LOG_PAGES)
+    local pages = {}
+    for _, value in ipairs(column and type(column.values) == "table" and column.values or {}) do
+        local row = type(value) == "number" and ConfigReader.Row(value) or value
+        local rowName = row and ConfigReader.Field(row, "configName")
+        local name = row and ConfigReader.Value(row, NAME_COLUMN)
+        if type(rowName) == "string" and rowName:upper():sub(1, #ROW_PREFIX) == ROW_PREFIX
+            and type(name) == "string" and name ~= "" then
+            local items = objectsOn(row)
+            if #items > 0 then pages[#pages + 1] = { name = name, items = items } end
+        end
+    end
+    if #pages < 3 then return nil end
+    return pages
 end
 
 local function param(struct, name)

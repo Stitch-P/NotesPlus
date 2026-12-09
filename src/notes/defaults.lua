@@ -12,10 +12,10 @@ local definitions = {
     {provider = Arc, key = "arc-castaways"},
     {provider = Raven, key = Raven.KEY},
 }
-local templates
+local templates, templatesByKey
 
 local function scheduledTemplates()
-    if templates then return templates end
+    if templates then return templates, templatesByKey end
     local built = {}
     for _, definition in ipairs(definitions) do
         local selected
@@ -36,8 +36,44 @@ local function scheduledTemplates()
         assert(tracking, message)
         built[#built + 1] = tracking
     end
-    templates = built
-    return templates
+    templates, templatesByKey = built, {}
+    for _, tracking in ipairs(templates) do templatesByKey[tracking.key] = tracking end
+    return templates, templatesByKey
+end
+
+local function legacyPresetKey(note)
+    local tracking = note.tracking
+    if not tracking or note.text ~= "" or note.color ~= "FFFFFF" or note.skill ~= ""
+        or note.gear or note.actionBar or note.notifyChat or note.notifyPopup then return nil end
+    local _, byKey = scheduledTemplates()
+    local template = byKey[tracking.key]
+    if not template or note.title ~= template.label then return nil end
+    for field, value in pairs(template) do
+        if tracking[field] ~= value then return nil end
+    end
+    for field in pairs(tracking) do
+        if template[field] == nil then return nil end
+    end
+    return tracking.key
+end
+
+function Defaults.FindNotes(data)
+    local matches, legacy = {}, {}
+    for _, note in ipairs(data.notes) do
+        if note.defaultPreset == true then
+            matches[note] = true
+            if note.tracking and note.tracking.key then legacy[note.tracking.key] = false end
+        elseif note.defaultPreset == nil then
+            local key = legacyPresetKey(note)
+            if key then
+                if legacy[key] == nil then legacy[key] = note else legacy[key] = false end
+            end
+        end
+    end
+    for _, note in pairs(legacy) do
+        if note then matches[note] = true end
+    end
+    return matches
 end
 
 local function orderScheduled(data)
@@ -57,6 +93,7 @@ local function orderScheduled(data)
 end
 
 function Defaults.Apply(data, notes, restore)
+    if not restore and data.defaultNotesDeleted then return true end
     if not restore and data.scheduledDefaultsAdded == true and data.scheduledEventsAdded == true
         and data.scheduledRewardsAdded == true and data.scheduledPenguinsAdded == true
         and data.scheduledTasksAdded == true then
@@ -116,6 +153,7 @@ function Defaults.Apply(data, notes, restore)
             local ok, message = notes.Put(staged, nil, "", "FFFFFF", tracking.label, "", categoryID, tracking,
                 false, {notifyChat = false, notifyPopup = false}, false)
             if not ok then return nil, message end
+            staged.notes[#staged.notes].defaultPreset = true
         end
     end
     for _, note in ipairs(staged.notes) do

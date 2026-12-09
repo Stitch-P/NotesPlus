@@ -6,11 +6,12 @@ local objectDisplayName = objects_m.objectDisplayName
 local vars_m = require("src/tracking/core/vars")
 local readEntry, resolveVar = vars_m.readEntry, vars_m.resolveVar
 local data_m = require("src/tracking/data/clues")
-local CLUE_ITEMS, ITEM_OBJECT_OVERRIDES = data_m.CLUE_ITEMS, data_m.ITEM_OBJECT_OVERRIDES
+local ITEM_OBJECT_OVERRIDES = data_m.ITEM_OBJECT_OVERRIDES
 local CURRENCY_VAR, GLOBETROTTER, CLUE_TIERS = data_m.CURRENCY_VAR, data_m.GLOBETROTTER, data_m.CLUE_TIERS
 local SHOP_UNLOCKS = data_m.SHOP_UNLOCKS
 local GROUP_COUNTERS, GROUP_GLOBETROTTER = data_m.GROUP_COUNTERS, data_m.GROUP_GLOBETROTTER
-local GROUP_ORDER, itemGroup = data_m.GROUP_ORDER, data_m.itemGroup
+local LEGACY_GROUPS = data_m.LEGACY_GROUPS
+local ClueSource = require("src/tracking/core/clue_source")
 
 -- The Clues type
 local Clues = {
@@ -21,46 +22,43 @@ local Clues = {
     tiers = CLUE_TIERS,
 }
 
--- Clue reward items (coming from data\clues.lua)
-local itemCache
+-- Clue reward items, read from the game's clue scroll collection pages: one section per clue tier (General, Easy,
+-- Medium, Hard, Elite, Master), named as the game names the page. An item that more than one tier can give is listed
+-- in each of them. Only items with an item log counter (ITEMLOG_ITEM_<object>) are offered. Empty until the game's
+-- data can be read; the next call tries again.
+local itemCache, pageNames, isPage
 function Clues.items()
     if itemCache then return itemCache end
-    local items = {}
-    for _, name in ipairs(CLUE_ITEMS) do
-        local objName = ITEM_OBJECT_OVERRIDES[name] or name
-        local ok, objId = pcall(function() return id.Obj[objName] end)
-        if not ok or type(objId) ~= "number" then objId = nil end
-        local label = objectDisplayName(objId)
-        if not label then
-            label = name:gsub("^TRAIL%d*_", ""):gsub("_", " "):lower()
-            label = label:sub(1, 1):upper() .. label:sub(2)
-        end
-        items[#items + 1] = { name = name, obj = objId, label = label, var = "ITEMLOG_ITEM_" .. name, group = itemGroup(name) }
-    end
-    -- Reward items the game lists on its clue scroll pages that the list above doesn't have, as long as the game has
-    -- a collection log counter for them.
-    local okSource, extra = pcall(function() return require("src/tracking/core/clue_source").RewardItems() end)
-    if okSource and extra then
-        local known, reverse = {}, {}
-        for _, item in ipairs(items) do known[item.name] = true end
-        for name, objName in pairs(ITEM_OBJECT_OVERRIDES) do reverse[objName] = name end
-        for _, entry in ipairs(extra) do
+    local ok, pages = pcall(ClueSource.RewardPages)
+    if not ok or not pages then return {} end
+    local reverse = {}
+    for name, objName in pairs(ITEM_OBJECT_OVERRIDES) do reverse[objName] = name end
+    local items, byName, names, pageSet = {}, {}, {}, {}
+    for _, page in ipairs(pages) do
+        names[#names + 1], pageSet[page.name] = page.name, true
+        for _, entry in ipairs(page.items) do
             local name = reverse[entry.name] or entry.name
-            local var = "ITEMLOG_ITEM_" .. name
-            if not known[name] and resolveVar(var) then
-                known[name] = true
-                local label = objectDisplayName(entry.obj)
-                if not label then
-                    label = name:gsub("^TRAIL%d*_", ""):gsub("_", " "):lower()
-                    label = label:sub(1, 1):upper() .. label:sub(2)
+            local item = byName[name]
+            if not item then
+                local var = "ITEMLOG_ITEM_" .. name
+                if resolveVar(var) then
+                    local label = objectDisplayName(entry.obj)
+                    if not label then
+                        label = name:gsub("^TRAIL%d*_", ""):gsub("_", " "):lower()
+                        label = label:sub(1, 1):upper() .. label:sub(2)
+                    end
+                    item = { name = name, obj = entry.obj, label = label, var = var, groups = {} }
+                    byName[name], items[#items + 1] = item, item
                 end
-                items[#items + 1] = { name = name, obj = entry.obj, label = label, var = var, group = itemGroup(name), fromGame = true }
-                Clues.newItems = (Clues.newItems or 0) + 1
             end
+            if item and item.groups[#item.groups] ~= page.name then item.groups[#item.groups + 1] = page.name end
         end
-        Clues.itemsFromGame = true
     end
-    itemCache = items
+    if #items == 0 then return {} end
+    -- The first tier listed is the item's home section, used when the section isn't known.
+    for _, item in ipairs(items) do item.group = item.groups[1] end
+    Clues.itemsFromGame = true
+    itemCache, pageNames, isPage = items, names, pageSet
     return items
 end
 
@@ -169,17 +167,16 @@ end
 function Clues.source()
     Clues.items()
     Clues.shopUnlocks()
-    return (Clues.itemsFromGame and "game" or "snapshot"), (Clues.shopFromGame and "game" or "snapshot"),
-        Clues.newItems or 0, Clues.newShopUnlocks or 0
+    return (Clues.itemsFromGame and "game" or "unavailable"), (Clues.shopFromGame and "game" or "snapshot"),
+        #Clues.items(), Clues.newShopUnlocks or 0
 end
 
--- Section names for the dropdown that sits above the Track list.
+-- Section names for the dropdown that sits above the Track list: the counters, then the reward items by clue tier.
+-- The reward shop lives under Unlocks (Clues > Reward Shop), so it isn't a section here.
 function Clues.groups()
-    local list = {}
-    -- The reward shop lives under Unlocks (Clues > Reward Shop), so it isn't a section here.
-    for _, name in ipairs(GROUP_ORDER) do
-        if name ~= GROUP_GLOBETROTTER then list[#list + 1] = { name = name } end
-    end
+    Clues.items()
+    local list = { { name = GROUP_COUNTERS } }
+    for _, name in ipairs(pageNames or {}) do list[#list + 1] = { name = name } end
     return list
 end
 
@@ -199,20 +196,34 @@ function Clues.isShopNote(saved)
     return option ~= nil and option ~= false and option.kind == "piece"
 end
 
+-- The header picture of a clue reward page: its tier's sealed clue scroll ("Master clue rewards"), "general" for the
+-- General page (which wears the Clues icon), or nil for anything else.
+function Clues.pageIcon(group)
+    local name = type(group) == "table" and group.name or group
+    local tier = type(name) == "string" and name:lower():match("^(%a+) clue rewards$")
+    if tier == "general" then return "general" end
+    for _, entry in ipairs(CLUE_TIERS) do
+        if tier and entry.name:lower() == tier and type(entry.obj) == "number" and entry.obj >= 0 then return entry.obj end
+    end
+    return nil
+end
+
 function Clues.isCollectionGroup(group)
     local name = type(group) == "table" and group.name or group
-    if name == GROUP_COUNTERS then return false end
-    for _, candidate in ipairs(GROUP_ORDER) do
-        if name == candidate then return true end
-    end
-    return false
+    if name == nil or name == GROUP_COUNTERS then return false end
+    if name == GROUP_GLOBETROTTER or LEGACY_GROUPS[name] then return true end
+    Clues.items()
+    return isPage ~= nil and isPage[name] == true
 end
 
 function Clues.sorted()
     local list = {}
     Clues.shopUnlocks()
     for _, item in ipairs(Clues.items()) do
-        list[#list + 1] = { kind = "item", item = item, obj = item.obj, var = item.var, label = item.label, group = item.group }
+        for index, group in ipairs(item.groups) do
+            list[#list + 1] = { kind = "item", item = item, obj = item.obj, var = item.var, label = item.label, group = group,
+                duplicate = index > 1 or nil }
+        end
     end
     for _, piece in ipairs(Clues.pieces) do
         list[#list + 1] = { kind = "piece", piece = piece, label = objectDisplayName(piece.obj) or piece.name, group = GROUP_GLOBETROTTER }
@@ -234,7 +245,7 @@ function Clues.sorted()
     for _, tier in ipairs(Clues.tiers) do addCounter(tier.name, { tier.var }, tier.obj) end
     addCounter("All", allVars, nil, true)
     -- Tetracompasses restored through Archaeology count like a tier, but are not part of the "All" total.
-    addCounter("Tetracompass", { "ARCH_RESTORATION_TETRACOMPASS" }, 49957, false, "")
+    addCounter("Tetracompass", { "ARCH_RESTORATION_TETRACOMPASS" }, id.Obj.ARCH_TETRACOMPASS_POWERED, false, "")
     table.sort(list, function(a, b)
         local x, y = a.label:lower(), b.label:lower()
         if x ~= y then return x < y end
@@ -248,17 +259,20 @@ function Clues.collectionOption(group, key)
     local name = type(group) == "table" and group.name or group
     if type(key) ~= "string" or name ~= nil and not Clues.isCollectionGroup(name) then return nil end
     if not collectionOptions then
+        if #Clues.items() == 0 then return nil end
         collectionOptions, collectionOptionsByKey = {}, {}
         for _, option in ipairs(Clues.sorted()) do
             if option.kind == "item" or option.kind == "piece" then
                 local options = collectionOptions[option.group]
                 if not options then options = {}; collectionOptions[option.group] = options end
                 local optionKey = option.piece and (option.piece.owned or option.piece.key) or option.var
-                options[optionKey], collectionOptionsByKey[optionKey] = option, option
+                options[optionKey] = option
+                collectionOptionsByKey[optionKey] = collectionOptionsByKey[optionKey] or option
             end
         end
     end
-    if name == nil then return collectionOptionsByKey[key] end
+    -- Notes saved before the items were split by clue tier name one of the old sections: find their items by key.
+    if name == nil or LEGACY_GROUPS[name] then return collectionOptionsByKey[key] end
     return collectionOptions[name] and collectionOptions[name][key]
 end
 

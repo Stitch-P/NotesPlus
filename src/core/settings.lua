@@ -6,6 +6,12 @@ local Settings = {}
 Settings.DeepCopy = SafeValues.DeepCopy
 
 local DB_KEY = "notes_settings_v1"
+local FONT_PREFIXES = {
+    ["Noto Sans"] = "NOTOSANS_",
+    ["Noto Sans Semibold"] = "NOTOSANS_SEMIBOLD_",
+    ["Noto Sans Bold"] = "NOTOSANS_BOLD_",
+}
+local FIXED_FONT_SIZES = {P11_FULL = 11, P12_FULL = 12}
 local defaults = {
     enabled = true,
     menuX = 16,
@@ -21,9 +27,13 @@ local defaults = {
     notesHeight = 1000,
     notesResized = false,
     notesOpacity = 100,
+    noteFont = "Noto Sans",
     fontSize = 14,
     showSubject = true,
     showProgressBars = true,
+    progressBarStyle = "Solid bar",
+    showBin = false,
+    showDisplayCapacity = false,
     compactNotes = false,
     achievementPopupX = -180,
     achievementPopupY = 125
@@ -31,6 +41,8 @@ local defaults = {
 
 Settings.OPTIONS = {
     notesHotkey = Hotkeys.options,
+    noteFont = {"Noto Sans", "Noto Sans Semibold", "Noto Sans Bold", "P11_FULL", "P12_FULL"},
+    progressBarStyle = {"Solid bar", "Segmented", "Vertical", "Ring"},
     menuLayout = {"Side by side", "Top to bottom"},
     activePage = {"General", "Display"}
 }
@@ -49,6 +61,27 @@ function Settings.NormalizeChoice(value, options, fallback)
         if value == option then return option end
     end
     return fallback
+end
+
+function Settings.FixedNoteFontSize(font)
+    return FIXED_FONT_SIZES[font]
+end
+
+function Settings.NoteFont(settings, maximumSize)
+    local font = settings.noteFont
+    local fixedSize = Settings.FixedNoteFontSize(font)
+    if fixedSize then return font, fixedSize end
+    local size = Settings.ClampInt(settings.fontSize, 10, maximumSize or 24, defaults.fontSize)
+    local prefix = FONT_PREFIXES[font] or FONT_PREFIXES[defaults.noteFont]
+    return prefix .. size, size
+end
+
+function Settings.NoteInputFont(settings)
+    local name, size = Settings.NoteFont(settings)
+    if Settings.FixedNoteFontSize(name) then
+        return FONT_PREFIXES["Noto Sans"] .. size
+    end
+    return name
 end
 
 function Settings.NormalizeHex(value, fallback)

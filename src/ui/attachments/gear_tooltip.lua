@@ -19,7 +19,7 @@ function GearTooltip.new(parent)
     self.target.clickthrough = true
     self.root = self.tooltip.root
     self.tooltip.label.hidden = true
-    WindowStyle.ApplyTooltip(self.tooltip)
+    WindowStyle.ApplyTooltip(self.tooltip, function() self:Hide() end)
     return self
 end
 
@@ -64,6 +64,7 @@ end
 
 function GearTooltip:Hide()
     self.hoverTarget = nil
+    if self.preview then self.preview:Destroy(); self.preview = nil end
     if self.tooltip then self.tooltip:Hide() end
 end
 

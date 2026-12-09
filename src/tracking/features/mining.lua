@@ -49,9 +49,11 @@ local function resolve()
     -- Divination energies (Pale to Incandescent, plus Positive, Negative, Ancestral and Elder) aren't in the skill guide, which only lists memories.
     local energies = {}
     local ids = {}
-    for objId = 29313, 29324 do ids[#ids + 1] = objId end
+    for tier = 1, 12 do ids[#ids + 1] = id.Obj["DIV_ENERGY" .. tier] end
     -- Positive, Negative and Ancestral (Arc) energy, then Elder energy.
-    for _, objId in ipairs({ 38612, 38617, 38622, 31312 }) do ids[#ids + 1] = objId end
+    for _, objId in ipairs({ id.Obj.ELR1_DIV_LIGHT, id.Obj.ELR1_DIV_DARK, id.Obj.ELR1_DIV, id.Obj.EDIV_ENERGY85 }) do
+        ids[#ids + 1] = objId
+    end
     for _, objId in ipairs(ids) do
         local key = "mining:" .. objId
         local item = { objId = objId, name = objectName(objId), group = GROUP_ENERGIES, key = key }
@@ -61,10 +63,9 @@ local function resolve()
     groupNames[#groupNames + 1] = GROUP_ENERGIES
     -- Archaeology materials: counted from the backpack and Material Storage (where the Porters' deliveries end up too).
     local materials = {}
-    for _, row in ipairs(require("src/tracking/data/archaeology").MATERIALS) do
-        local key = "mining:" .. row[1]
-        local item = { objId = row[1], name = objectName(row[1]), group = GROUP_ARCH, key = key, storage = true }
-        if item.name == "Item " .. row[1] then item.name = row[2] end
+    for _, objId in ipairs(require("src/tracking/core/archaeology_source").Materials() or {}) do
+        local key = "mining:" .. objId
+        local item = { objId = objId, name = objectName(objId), group = GROUP_ARCH, key = key, storage = true }
         items[#items + 1], byKey[key], materials[#materials + 1] = item, item, item
     end
     byGroup[GROUP_ARCH] = materials

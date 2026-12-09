@@ -1,6 +1,8 @@
+local DropdownInput = require("src/ui/shared/dropdown_input")
+
 local DropdownLayout = {}
 
-function DropdownLayout.FitToWindow(combo)
+function DropdownLayout.FitToWindow(combo, allowReselect)
     local layoutDropdown = combo._LayoutDropdown
     -- Recalculate when the floating list opens, filters, or follows a window move.
     combo._LayoutDropdown = function(control)
@@ -21,7 +23,7 @@ function DropdownLayout.FitToWindow(combo)
         if dropdownY + dropdown.height > bottom then dropdownY = y - dropdown.height end
         dropdown:SetPos(dropdown.x, math.max(top, math.min(dropdownY, bottom - dropdown.height)))
     end
-    return combo
+    return DropdownInput.Attach(combo, allowReselect)
 end
 
 return DropdownLayout

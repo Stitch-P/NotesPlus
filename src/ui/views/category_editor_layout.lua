@@ -38,7 +38,7 @@ function Layout.Build(self)
     local body, surface = self.categoryScroll.content, self.surface
     self.categoryNameLabel = Base.Label(body, "Category name", 8, 0, self.width, 20, GOLD)
     self.categoryNameFrame = Base.EditorFrame(body, self.width)
-    self.categoryNameField = self:TrackField(prettyui.TextField.new(body, Components.Options({
+    self.categoryNameField = self:TrackField(Components.TextField(body, {
         text = draft.name, placeholder = "Category name", maxLength = Notes.MAX_CATEGORY_NAME,
         stylesheetID = id.StyleSheet.INPUT_INVISIBLE, contentMargin = ui.Margin.new(12, 8, 12, 8),
         width = self.width, height = 38,
@@ -48,7 +48,7 @@ function Layout.Build(self)
             self:Status("")
             self:RefreshCategoryAppearance()
         end
-    })))
+    }))
     self.categoryNameField.root.text.alignHorizontal = ui.AlignMode.TOPLEFT
     self.categoryNameField.root.text.alignVertical = ui.AlignMode.CENTRE
     self.categoryNameField.root.text.maxLines = 1

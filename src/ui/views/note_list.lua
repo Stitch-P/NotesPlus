@@ -1,14 +1,17 @@
 local Base = require("src/ui/views/view")
 local Notes = require("src/notes/notes")
+local Defaults = require("src/notes/defaults")
 local NoteDrag = require("src/ui/notes/note_drag")
 local NoteLayout = require("src/ui/notes/note_layout")
 local NoteContent = require("src/ui/notes/note_content")
+local ProgressBar = require("src/ui/notes/progress_bar")
 local CardPool = require("src/ui/notes/note_card_pool")
 local Components = require("src/ui/shared/components")
 local Sprites = require("src/data/sprite_catalog")
 local Overlay = require("src/ui/window/overlay")
 local WindowStyle = require("src/ui/window/window_style")
 local Detached = require("src/ui/shared/detached_ui")
+local DropdownInput = require("src/ui/shared/dropdown_input")
 local CategorySidebar = require("src/ui/categories/category_sidebar")
 local Tracking = require("src/tracking/model")
 local GearTooltip = require("src/ui/attachments/gear_tooltip")
@@ -26,6 +29,12 @@ setmetatable(NoteList, {__index = Base})
 local TEXT = 0xE7D7B0FF
 local MUTED = 0xB7B1A7FF
 local CATEGORY_SIDEBAR_WIDTH = 176
+local FOOTER_BUTTON_SIZE, FOOTER_BUTTON_GAP, FOOTER_LABEL_HEIGHT = 28, 4, 22
+local FOOTER_ACTIONS = {
+    {sprite = id.Sprite.RS3_ICON_EXTERNAL_LINK_24PX_2, view = "shareSelect", tooltip = "Share notes"},
+    {sprite = id.Sprite.WARDROBE_ICON_PRESET_SAVE_24PX_2, view = "copy", tooltip = "Copy notes"},
+    {sprite = id.Sprite.RS3_ICON_RUNEMETRICS_NEW_2, view = "import", tooltip = "Import notes"},
+}
 
 local function copyOrder(entries)
     local copy = {}
@@ -52,9 +61,6 @@ local function updateTrackingIcon(row, ref)
     row.iconSignature = signature
     Sprites.Clear(sprite)
     if not ref then return end
-    local size = type(ref) == "table" and math.min(row.iconSize, ref.size or row.iconSize) or row.iconSize
-    sprite:SetPos(8 + (row.iconSize - size) / 2, 6)
-    sprite:SetSize(size, size)
     if type(ref) == "table" then sprite.sprite = ref.sprite
     else
         sprite:SetAssociatedObject(ref)
@@ -69,8 +75,6 @@ local noteFont, label = Base.NoteFont, Base.Label
 -- Cats of Menaphos), so a note card never grows past five steps. The page shown is remembered per note while the plugin
 -- runs; it starts on the first page with a step to do.
 local SUB_PAGE = 5
--- Progress bars start at the card's left edge (the same inset as the item strips), whether or not the note has an icon.
-local BAR_LEFT = 8
 local PAGER_TEXT = 0xBFBFBFFF
 local PAGER_ARROW = 16
 local subPages = setmetatable({}, {__mode = "k"})
@@ -403,9 +407,7 @@ function NoteList:UpdateCount(capacityCost)
         self.capacity.content = string.format("Display capacity: %.1f%%", percent)
         self.capacity.rgba = self.capacityCost >= Capacity.BUDGET and 0xFF5555FF
             or percent >= 85 and 0xFFAA55FF or percent >= 70 and 0xFFE14AFF or 0x55FF55FF
-        local previousFooter = self.countFooter
-        self:LayoutCount()
-        if self.rowsReady and previousFooter ~= self.countFooter then self:LayoutRows(nil, true) end
+        if self:LayoutCount() and self.rowsReady then self:LayoutRows(nil, true) end
     end
     if self.addNoteButton then self.addNoteButton:SetDisabled(self.capacityCost >= Capacity.BUDGET) end
 end
@@ -413,14 +415,41 @@ end
 function NoteList:LayoutCount()
     if not self.count or not self.capacity then return end
     local font = config.Font.MUSEO_SANS_13PT_REGULAR
+    local showCapacity = self.settings.showDisplayCapacity == true
+    local previousFooter = self.countFooter
+    local buttonWidth = #self.footerButtons * (FOOTER_BUTTON_SIZE + FOOTER_BUTTON_GAP) - FOOTER_BUTTON_GAP
+    local buttonX, buttonY = self.listX + self.listWidth - buttonWidth, self.height - 34
+    local inlineWidth = math.max(1, self.listWidth - buttonWidth - 8)
     local countWidth = font:GetStringWidth(self.count.content, true) + 2
-    local capacityWidth = font:GetStringWidth(self.capacity.content, true) + 2
-    self.countStacked = countWidth + capacityWidth + 16 > self.listWidth
-    self.countFooter = self.countStacked and 92 or 70
-    self.count:SetPos(self.listX, self.height - (self.countStacked and 85 or 63))
-    self.count:SetSize(math.min(self.listWidth, countWidth), 22)
-    self.capacity:SetPos(self.listX + (self.countStacked and 0 or countWidth + 16), self.height - 63)
-    self.capacity:SetSize(math.min(self.listWidth, capacityWidth), 22)
+    local capacityWidth = showCapacity and font:GetStringWidth(self.capacity.content, true) + 2 or 0
+    local labelsWidth = countWidth + (showCapacity and capacityWidth + 16 or 0)
+    local capacityAbove = showCapacity and labelsWidth > inlineWidth
+    local countAbove = countWidth > inlineWidth
+    local separateLabels = capacityAbove and countAbove and labelsWidth > self.listWidth
+    self.countStacked = showCapacity and (capacityAbove and not countAbove or separateLabels)
+    local countRow = countAbove and (separateLabels and 2 or 1) or 0
+    local capacityRow = capacityAbove and 1 or 0
+    self.countFooter = Capacity.MIN_FOOTER_HEIGHT + math.max(countRow, capacityRow) * FOOTER_LABEL_HEIGHT
+    local labelY = buttonY + (FOOTER_BUTTON_SIZE - FOOTER_LABEL_HEIGHT) / 2
+    local aboveButtons = buttonY - 4
+    local countY = countAbove and aboveButtons - countRow * FOOTER_LABEL_HEIGHT or labelY
+    self.count:SetPos(self.listX, countY)
+    self.count:SetSize(math.min(countAbove and self.listWidth or inlineWidth, countWidth), FOOTER_LABEL_HEIGHT)
+    if showCapacity then
+        local offset = countRow == capacityRow and countWidth + 16 or 0
+        local capacityY = capacityAbove and aboveButtons - FOOTER_LABEL_HEIGHT or labelY
+        self.capacity:SetPos(self.listX + offset, capacityY)
+        local width = capacityAbove and self.listWidth or inlineWidth
+        self.capacity:SetSize(math.max(1, math.min(width - offset, capacityWidth)), FOOTER_LABEL_HEIGHT)
+    elseif not self.capacity.hidden then
+        self.capacityTooltip:Hide()
+    end
+    self.capacity.hidden = not showCapacity
+    for index, button in ipairs(self.footerButtons) do
+        local x = buttonX + (index - 1) * (FOOTER_BUTTON_SIZE + FOOTER_BUTTON_GAP)
+        if button.root.x ~= x or button.root.y ~= buttonY then button.root:SetPos(x, buttonY) end
+    end
+    return previousFooter ~= self.countFooter
 end
 
 function NoteList:Save(rebuilding)
@@ -442,8 +471,7 @@ function NoteList:RenderList()
         function() self:Navigate("journal") end)
     self.journalButton.content:SetAssociatedObject(id.Obj.MENAPHOS_COLLECTIONS_JOURNAL)
     self.journalButton.content.associatedObjectQuantityMode = ui.ObjectQuantityDisplayMode.NEVER
-    self.journalButton.content:SetSize(24, 24)
-    self.journalButton.content:SetPos(2, 2)
+    WindowStyle.SizeToolbarIcon(self.journalButton)
     self.journalButton:SetTooltip("Journal view")
     WindowStyle.ApplyTooltip(self.journalButton.tooltip)
     local search = self:Field(self.query, self.listX, 6, self.listWidth - 72, 28, 120, function(_, value)
@@ -475,37 +503,38 @@ function NoteList:RenderList()
                 if categoryID == -1 then self:SelectCategory(nil) else self:SelectCategory(categoryID) end
             end
         })))
+        DropdownInput.Attach(self.categoryFilter)
         self.newCategoryButton = self:Button("+", width - 84, 44, 28, function() self:EditCategory(nil) end)
         self.newCategoryButton:SetTooltip("New category")
         WindowStyle.ApplyTooltip(self.newCategoryButton.tooltip)
         self.resetCategoriesButton = self:Button(Sprites.SpriteID("RS3_ICON_LOBBY_REFRESH_0") or "R",
             width - 52, 44, 28, function() self:ResetCategories() end)
-        self.resetCategoriesButton:SetTooltip("Restore missing default categories and Scheduled notes. Keeps existing notes and settings.")
+        self.resetCategoriesButton:SetTooltip(CategorySidebar.RESTORE_TOOLTIP)
         WindowStyle.ApplyTooltip(self.resetCategoriesButton.tooltip)
         self.editCategoryButton = self:Button(Sprites.SpriteID("RS3_MENU_ICON_NOTES_NORMAL") or "...", width - 20, 44, 28,
             function() self:EditCategory(self.categoryID) end)
+        WindowStyle.SizeToolbarIcon(self.editCategoryButton, 22)
         self.editCategoryButton:SetTooltip("Edit or delete category")
         WindowStyle.ApplyTooltip(self.editCategoryButton.tooltip)
         local noEdit = self.categoryID == nil or self.categoryID == 0
         self.editCategoryButton:SetDisabled(noEdit)
         pcall(function() self.editCategoryButton.root.alpha = noEdit and 0.35 or 1 end)
     end
-    local buttonWidth = math.floor((self.listWidth - 8) / 3)
     self.footerButtons = {}
-    self.footerButtons[1] = self:Button("Share", self.listX, height - 34, buttonWidth, function()
-        self:Navigate("shareSelect")
-    end)
-    self.footerButtons[2] = self:Button("Copy", self.listX + 4 + buttonWidth, height - 34, buttonWidth, function()
-        self:Navigate("copy")
-    end)
-    self.footerButtons[3] = self:Button("Import", self.listX + 8 + buttonWidth * 2, height - 34, buttonWidth, function()
-        self:Navigate("import")
-    end)
-    self.count = label(self.surface, "", self.listX, height - 63, self.listWidth, 22, MUTED)
-    self.capacity = label(self.surface, "", self.listX, height - 63, self.listWidth, 22, MUTED)
+    for index, action in ipairs(FOOTER_ACTIONS) do
+        local button = self:Button(action.sprite, 0, 0, FOOTER_BUTTON_SIZE, function() self:Navigate(action.view) end)
+        WindowStyle.SizeToolbarIcon(button, 22)
+        button:SetTooltip({text = action.tooltip, placement = "above"})
+        WindowStyle.ApplyTooltip(button.tooltip)
+        self.footerButtons[index] = button
+    end
+    self.count = label(self.surface, "", self.listX, 0, self.listWidth, FOOTER_LABEL_HEIGHT, MUTED)
+    self.capacity = label(self.surface, "", self.listX, 0, self.listWidth, FOOTER_LABEL_HEIGHT, MUTED)
     self.capacityTooltip = prettyui.Tooltip.attach(self.capacity, self.surface,
         Components.Options({text = "The game has a fixed UI limit. Collections and attachments use more of it than plain notes. "
-            .. "We stop at 95% to leave some room and avoid potential errors."}))
+            .. "We stop at 95% to leave some room and avoid potential errors."}), {onMouseOver = function(tooltip)
+            if self.settings.showDisplayCapacity then tooltip:Show() end
+        end})
     WindowStyle.ApplyTooltip(self.capacityTooltip)
     self:RenderRows()
     self.layout = function()
@@ -525,11 +554,6 @@ function NoteList:RenderList()
             self.newCategoryButton.root:SetPos(self.width - 84, 44)
             self.resetCategoriesButton.root:SetPos(self.width - 52, 44)
             self.editCategoryButton.root:SetPos(self.width - 20, 44)
-        end
-        local buttonWidth = math.floor((self.listWidth - 8) / 3)
-        for index, button in ipairs(self.footerButtons) do
-            button.root:SetPos(self.listX + (index - 1) * (buttonWidth + 4), self.height - 34)
-            button.root:SetSize(buttonWidth, 28)
         end
         self:LayoutCount()
         self:LayoutRows(nil, true)
@@ -580,6 +604,38 @@ function NoteList:DeleteCategory(categoryID)
     return true
 end
 
+function NoteList:DeleteDefaultNotes(selected)
+    if self.destroyed or self.clearing or self.view ~= "list" then return false end
+    local previous = copyOrder(self.data.notes)
+    local defaultsDeleted = self.data.defaultNotesDeleted
+    for index = #self.data.notes, 1, -1 do
+        if selected[self.data.notes[index]] then Notes.Delete(self.data, index) end
+    end
+    if #self.data.notes == #previous then return false end
+    self.data.defaultNotesDeleted = true
+    if not self:Save(true) then
+        restoreOrder(self.data.notes, previous)
+        self.data.defaultNotesDeleted = defaultsDeleted
+        self:UpdateCount()
+        return false
+    end
+    self:Render()
+    return true
+end
+
+function NoteList:ConfirmDefaultNoteDeletion(anchor)
+    if self.destroyed or self.clearing or self.deleteConfirmation then return end
+    local selected = Defaults.FindNotes(self.data)
+    local count = 0
+    for _ in pairs(selected) do count = count + 1 end
+    if count == 0 then
+        if self.count then self.count.content = "No default notes to delete." end
+        return
+    end
+    local prompt = count == 1 and "Permanently delete 1 default note?" or ("Permanently delete " .. count .. " default notes?")
+    self:ConfirmDeletion(anchor, "Delete default notes", prompt, function() self:DeleteDefaultNotes(selected) end)
+end
+
 function NoteList:MoveCategory(categoryID, destination)
     local previous = copyOrder(self.data.categories)
     if self.destroyed or self.view ~= "list" or not Notes.ReorderCategory(self.data, categoryID, destination) then
@@ -594,6 +650,7 @@ end
 function NoteList:ResetCategories()
     if self.destroyed or self.view ~= "list" then return end
     local previous, nextID = copyOrder(self.data.categories), self.data.nextCategoryID
+    local defaultsDeleted = self.data.defaultNotesDeleted
     local notes, categoryIDs = copyOrder(self.data.notes), {}
     for index, note in ipairs(notes) do categoryIDs[index] = note.categoryID end
     local defaultsAdded, eventsAdded, rewardsAdded, penguinsAdded, tasksAdded, ordered = self.data.scheduledDefaultsAdded,
@@ -610,6 +667,7 @@ function NoteList:ResetCategories()
         restoreOrder(self.data.notes, notes)
         for index, note in ipairs(notes) do note.categoryID = categoryIDs[index] end
         self.data.nextCategoryID = nextID
+        self.data.defaultNotesDeleted = defaultsDeleted
         self.data.scheduledDefaultsAdded, self.data.scheduledEventsAdded, self.data.scheduledRewardsAdded,
             self.data.scheduledPenguinsAdded, self.data.scheduledTasksAdded, self.data.scheduledCategoryOrdered =
             defaultsAdded, eventsAdded, rewardsAdded, penguinsAdded, tasksAdded, ordered
@@ -697,22 +755,29 @@ local function requirementsSignature(requirements)
     return table.concat(parts, "|")
 end
 
-local function stripDescriptor(note, progress, settings)
+local function readProgress(row)
+    local tracking = row.note.tracking
+    local itemProgress = not row.compact and BossItemStrip.HasCollectionCaptions(tracking.items) and {} or nil
+    return Tracking.Read(tracking, nil, itemProgress), itemProgress
+end
+
+local function stripDescriptor(note, progress, settings, itemProgress)
     if not note.tracking then return nil end
     local items = Tracking.DerivedItems(note.tracking)
     local kind = items and "list" or note.tracking.items and not Tracking.TasksOnly(note.tracking) and "strip" or nil
     if not kind then return nil end
     items = items or note.tracking.items
-    local descriptor = {kind = kind, items = items, tracking = note.tracking, progress = progress, settings = settings}
+    local descriptor = {kind = kind, items = items, tracking = note.tracking, progress = progress, settings = settings,
+        itemProgress = itemProgress}
     local keys = {kind}
     for _, item in ipairs(items) do keys[#keys + 1] = tostring(item.key or item.variable or item.skill) end
     descriptor.signature = table.concat(keys, "|")
     function descriptor:HeightFor(width)
         self.height = self.kind == "list" and BossList.Measure(self.items, self.tracking, self.progress, width, self.settings)
-            or BossItemStrip.Measure(self.items)
+            or BossItemStrip.Measure(self.items, width, self.itemProgress)
         return self.height
     end
-    descriptor.height = descriptor:HeightFor(1)
+    descriptor.height = kind == "list" and descriptor:HeightFor(1) or BossItemStrip.Measure(items)
     return descriptor
 end
 
@@ -732,14 +797,16 @@ local function actionPlan(self, row, footer)
     if row.note.gear then names[#names + 1] = "gearButton" end
     if row.note.actionBar then names[#names + 1] = "actionBarButton" end
     if row.showSubject then names[#names + 1] = "subjectButton" end
-    names[#names + 1] = "deleteButton"
+    if self.settings.showBin then names[#names + 1] = "deleteButton" end
     local function bounds(name, x, y)
         local size = name == "subjectButton" and 16 or 20
         local result = {x = x, y = y, width = size, height = size}
         row.actions[name] = result
         row.actionBounds[#row.actionBounds + 1] = result
     end
-    if footer then
+    if #names == 0 then
+        row.bodyWidth, row.bodyHeight = row.width, row.height
+    elseif footer then
         local x = row.width - 8 - #names * 24
         for index, name in ipairs(names) do bounds(name, x + (index - 1) * 24, row.actionY + (name == "subjectButton" and 2 or 0)) end
         row.bodyWidth, row.bodyHeight = row.width, row.actionY
@@ -748,7 +815,7 @@ local function actionPlan(self, row, footer)
         if row.note.gear then bounds("gearButton", width + 16, 6) end
         if row.note.actionBar then bounds("actionBarButton", width + 16 + self.rowGearOffset, 6) end
         if row.showSubject then bounds("subjectButton", width + 16 + self.rowActionOffset, 8) end
-        bounds("deleteButton", width + 38 + self.rowActionOffset, 6)
+        if self.settings.showBin then bounds("deleteButton", width + 38 + self.rowActionOffset, 6) end
         row.bodyWidth, row.bodyHeight = width + 12, row.height
     end
 end
@@ -765,9 +832,9 @@ function NoteList:SetSubPageSize(row, size)
     return true
 end
 
-local function replanRow(row, metrics, font, spriteSize, footer, showProgressBars)
+local function replanRow(row, metrics, font, spriteSize, footer)
     local planning = setmetatable({reqs = row.requirementMetrics, itemStrip = row.stripPlan or false}, {__index = row})
-    row.contentPlan = NoteContent.Plan(planning, font, row.layoutWidth, spriteSize, footer, metrics.cardWidth, showProgressBars)
+    row.contentPlan = NoteContent.Plan(planning, font, row.layoutWidth, spriteSize, footer, metrics.cardWidth)
 end
 
 -- Spare height in a card (the note beside it is taller) goes to more steps per page instead of empty space. Returns whether
@@ -781,10 +848,10 @@ function NoteList:FillSubTasks(row, metrics, font, spriteSize, footer)
     local lines = math.floor(math.max(0, row.height - row.baseHeight) / (font.baseline + 2))
     local size = lines > 0 and math.min(total, SUB_PAGE + lines * columns) or nil
     if not self:SetSubPageSize(row, size) then return false end
-    replanRow(row, metrics, font, spriteSize, footer, self.settings.showProgressBars)
+    replanRow(row, metrics, font, spriteSize, footer)
     if row.contentPlan.height > row.height then
         self:SetSubPageSize(row, nil)
-        replanRow(row, metrics, font, spriteSize, footer, self.settings.showProgressBars)
+        replanRow(row, metrics, font, spriteSize, footer)
         return false
     end
     return true
@@ -794,15 +861,19 @@ function NoteList:LayoutRows(scroll, keepTracking)
     if self.layingOutRows then return end
     if self.compactRecovery then return CapacityRecovery.Layout(self, scroll) end
     self.layingOutRows = true
+    self.highlightedCard = nil
     if self.gearTooltip then self.gearTooltip:Hide() end
     if self.actionBarTooltip then self.actionBarTooltip:Hide() end
     if self.rowTooltip then self.rowTooltip:Hide() end
     scroll = scroll or self.listScroll.scrollY
-    local viewportHeight = math.max(1, self.height - self.listY - (self.countFooter or 70))
+    local viewportHeight = math.max(1, self.height - self.listY - (self.countFooter or Capacity.MIN_FOOTER_HEIGHT))
     if self.listScroll.width ~= self.listWidth or self.listScroll.height ~= viewportHeight then self.listScroll:SetSize(self.listWidth, viewportHeight) end
     local fontName, fontSize = noteFont(self.settings)
     local font = config.Font[fontName]
     local spriteSize = math.floor(24 * fontSize / 14 + 0.5)
+    local ringSize = math.floor(spriteSize * 0.8 + 0.5) * 2
+    local showBin = self.settings.showBin
+    self.rowActionsWidth = (showBin and 64 or 42) + self.rowActionOffset
     if not keepTracking then self:RefreshTracking(true) end
     for pass = 1, 3 do
         local contentWidth = self.listScroll.contentWidth
@@ -811,21 +882,30 @@ function NoteList:LayoutRows(scroll, keepTracking)
             local drag = self.noteDrag; self.noteDrag = nil; drag:Destroy()
         end
         self.noteColumns, self.noteCardWidth = metrics.columns, metrics.cardWidth
-        local footer = metrics.columns > 1 or metrics.cardWidth < 340 * fontSize / 14
+        local stackActions = metrics.columns > 1 or metrics.cardWidth < 340 * fontSize / 14
         for _, row in ipairs(self.noteRows) do
-            row.textX = row.hasIcon and spriteSize + 14 or 8
-            local textWidth = math.max(1, metrics.cardWidth - row.textX - (footer and 8 or self.rowActionsWidth - 8))
-            local stripHeight = row.stripPlan and row.stripPlan:HeightFor(math.max(1, metrics.cardWidth - 16))
+            local progressStyle
+            if NoteContent.ShowsProgress(row.progress, self.settings.showProgressBars) then
+                progressStyle = self.settings.progressBarStyle or "Solid bar"
+            end
+            local progressRingSize = progressStyle == "Ring" and ringSize or 0
+            local progressInset = progressStyle == "Vertical" and ProgressBar.VERTICAL_INSET or 0
+            local leadingSize = math.max(row.hasIcon and spriteSize or 0, progressRingSize)
+            row.textX = (leadingSize > 0 and leadingSize + 14 or 8) + progressInset
+            local hasActions = showBin or row.showSubject or row.note.gear or row.note.actionBar
+            local footer = stackActions and not not hasActions
+            local rightInset = hasActions and not footer and self.rowActionsWidth - 8 or 8
+            local textWidth = math.max(1, metrics.cardWidth - row.textX - rightInset)
+            local stripHeight = row.stripPlan and row.stripPlan:HeightFor(math.max(1, metrics.cardWidth - 16 - progressInset))
             if row.layoutWidth ~= textWidth or row.layoutFooter ~= footer or row.layoutFont ~= fontName
                 or row.layoutProgress ~= row.progressText or row.layoutStripHeight ~= stripHeight
-                or row.layoutProgressBars ~= self.settings.showProgressBars then
+                or row.progressRingSize ~= progressRingSize or row.progressBarStyle ~= progressStyle then
                 row.requirementMetrics = requirementMetrics(row.requirements, font)
                 if row.subPageSize then self:SetSubPageSize(row, nil) end
-                local planning = setmetatable({reqs = row.requirementMetrics, itemStrip = row.stripPlan or false}, {__index = row})
-                row.contentPlan = NoteContent.Plan(planning, font, textWidth, spriteSize, footer, metrics.cardWidth, self.settings.showProgressBars)
                 row.layoutWidth, row.layoutFooter, row.layoutFont = textWidth, footer, fontName
                 row.layoutProgress, row.layoutStripHeight = row.progressText, stripHeight
-                row.layoutProgressBars = self.settings.showProgressBars
+                row.progressBarStyle, row.progressRingSize, row.progressInset = progressStyle, progressRingSize, progressInset
+                replanRow(row, metrics, font, spriteSize, footer)
             end
             row.shape = fontName .. ":" .. row.requirementSignature .. ":" .. tostring(row.hasBadge)
                 .. ":" .. (row.stripPlan and row.stripPlan.signature or "") .. ":" .. tostring(row.contentPlan.subPager ~= nil)
@@ -836,10 +916,10 @@ function NoteList:LayoutRows(scroll, keepTracking)
         end
         local contentHeight = NoteLayout.Arrange(self.noteRows, metrics)
         for _, row in ipairs(self.noteRows) do
-            self:FillSubTasks(row, metrics, font, spriteSize, footer)
+            self:FillSubTasks(row, metrics, font, spriteSize, row.layoutFooter)
             if row.subPageSize then row.shape = row.shape .. ":" .. tostring(row.subPageSize) end
         end
-        for _, row in ipairs(self.noteRows) do actionPlan(self, row, footer) end
+        for _, row in ipairs(self.noteRows) do actionPlan(self, row, row.layoutFooter) end
         if self.emptyList then self.emptyList:SetSize(math.max(1, contentWidth - 16), 48) end
         local height = #self.noteRows == 0 and 48 or contentHeight
         if self.listScroll.requestedContentHeight ~= height then self.listScroll:SetContentHeight(height) end
@@ -864,10 +944,10 @@ function NoteList:DeleteNote(note)
     end
 end
 
-function NoteList:DeleteRow(row)
-    if self.destroyed or self.clearing or self.noteRows[row.position] ~= row then return end
+function NoteList:DeleteRow(row, anchor)
+    if self.destroyed or self.clearing or not anchor or self.noteRows[row.position] ~= row then return end
     local note = row.note
-    self:ConfirmNoteDeletion(row.deleteButton.root, function() self:DeleteNote(note) end)
+    self:ConfirmNoteDeletion(anchor, function() self:DeleteNote(note) end)
 end
 
 function NoteList:OpenRowAttachment(row, kind)
@@ -882,8 +962,8 @@ function NoteList:ShowRowAttachment(row, kind)
     local top = control.root.y - self.listScroll.scrollY
     if self.noteDrag or control.root.hidden or top < 0 or top + control.root.height > self.listScroll.root.height then tooltip:Hide(); return end
     prettyui.Tooltip.hideContextTooltips(self.listScroll.content)
-    if self.gearTooltip then self.gearTooltip:Hide() end
-    if self.actionBarTooltip then self.actionBarTooltip:Hide() end
+    if self.gearTooltip and self.gearTooltip ~= tooltip then self.gearTooltip:Hide() end
+    if self.actionBarTooltip and self.actionBarTooltip ~= tooltip then self.actionBarTooltip:Hide() end
     if self.rowTooltip then self.rowTooltip:Hide() end
     tooltip:Show(control.root, kind == "gear" and row.note.gear or row.note.actionBar)
 end
@@ -947,8 +1027,12 @@ function NoteList:ShowDescription(x, y)
 function NoteList:RenderRows()
     local wasRecovery = self.compactRecovery
     self.rowsReady, self.compactRecovery = false, false
+    self.highlightedCard = nil
     if self.noteDrag then self.noteDrag:Destroy(); self.noteDrag = nil end
     if self.cardPool then self.cardPool:Clear() end
+    if self.gearTooltip then self.gearTooltip:Hide() end
+    if self.actionBarTooltip then self.actionBarTooltip:Hide() end
+    if self.rowTooltip then self.rowTooltip:Hide() end
     self.pendingSubPage = nil
     self.capacityCost = Capacity.Estimate(self.data)
     if wasRecovery or self.capacityCost > Capacity.BUDGET then
@@ -982,10 +1066,9 @@ function NoteList:RenderRows()
     self.visibleNotes = visible
     self.rowGearOffset = hasGear and 24 or 0
     self.rowActionOffset = self.rowGearOffset + (hasActionBar and 24 or 0)
-    self.rowActionsWidth = 64 + self.rowActionOffset
     if not self.listScroll then
         self.listScroll = prettyui.SimpleView.new(self.surface, Components.Options({x = self.listX, y = self.listY,
-            width = self.listWidth, height = math.max(1, self.height - self.listY - (self.countFooter or 70)), scrollStep = 48}))
+            width = self.listWidth, height = math.max(1, self.height - self.listY - (self.countFooter or Capacity.MIN_FOOTER_HEIGHT)), scrollStep = 48}))
         self.noteHit = Components.New(ui.Layer, self.listScroll.root)
         self.noteHit.clickthrough = true
         self.rowTooltip = prettyui.Tooltip.attach(self.noteHit, self.surface,
@@ -1026,7 +1109,8 @@ function NoteList:RenderRows()
         row.subjectDetails = row.hasSubTasks and (note.text ~= "" and "subject and task steps" or "task steps") or "subject"
         row.description = hoverText(note, note.tracking and Tracking.Description(note.tracking))
         if note.tracking then
-            row.progress = Tracking.Read(note.tracking)
+            local progress, itemProgress = readProgress(row)
+            row.progress = progress
             row.progressText = row.progress.text
             row.requirements = Tracking.Requirements(note.tracking)
             row.fullRequirements = row.requirements
@@ -1039,7 +1123,7 @@ function NoteList:RenderRows()
             -- The multi-coloured name, only while the note still carries the title's own name.
             local markup = row.titleColour and Tracking.TitleMarkup(note.tracking)
             row.titleMarkup = markup and (markup:gsub("<[^>]*>", "")) == note.title and markup or nil
-            row.stripPlan = not row.compact and stripDescriptor(note, row.progress, self.settings) or nil
+            row.stripPlan = not row.compact and stripDescriptor(note, progress, self.settings, itemProgress) or nil
             row.itemStrip = row.stripPlan
             refreshCompact(row)
             if note.tracking.category == "Quests" or note.tracking.category == "Slayer" then
@@ -1053,46 +1137,54 @@ function NoteList:RenderRows()
     self.emptyList.content = #notes == 0 and "Press + to write your first note." or "No matching notes."
     self:UpdateCount(self.capacityCost)
     self:LayoutRows(self.scroll, true)
+    self.cardPool:TrimUnused()
+end
+
+function NoteList:GetHighlightedCard(mouse)
+    local highlighted = self.highlightedCard
+    if highlighted and mouse and highlighted.x == mouse.x and highlighted.y == mouse.y
+        and highlighted.scrollY == self.listScroll.scrollY and self.noteRows[highlighted.row.position] == highlighted.row then
+        return highlighted
+    end
 end
 
 function NoteList:AddContextMenu(miniMenu)
-    if self.deleteConfirmation then return end
-    if not self.noteDrag and self.view == "list" and self.categorySidebar and self.categorySidebar:AddContextMenu(miniMenu) then return end
-    if self.noteDrag or self.view ~= "list" or not self.listScroll or not self.noteHit then return end
-    local x, y = Overlay.Mouse(self.listScroll.root)
-    if x < self.noteHit.x or x >= self.noteHit.x + self.noteHit.width
-        or y < 0 or y >= self.listScroll.root.height then return end
-    y = y + self.listScroll.scrollY
-    local notes = self.data.notes
-    for _, row in ipairs(self.noteRows) do
-        if row.hit and row.hit.isMouseOver and NoteLayout.Hit(self.noteRows, x, y) == row then
-            local note = row.note
-            local function select(action)
-                if self.destroyed or self.view ~= "list" or self.data.notes ~= notes then return end
-                for index, current in ipairs(notes) do
-                    if current == note then
-                        self.scroll = self.listScroll.scrollY
-                        self:Edit(index, action)
-                        return
-                    end
-                end
+    if self.destroyed or self.clearing or self.deleteConfirmation or self.noteDrag or self.view ~= "list" then return end
+    local restore = self.categorySidebar and self.categorySidebar.resetButton or self.resetCategoriesButton
+    local anchor = restore and restore.root
+    if anchor and anchor.isMouseOver and anchor.visibleGlobal ~= false then
+        miniMenu:Add("Delete default notes", function() self:ConfirmDefaultNoteDeletion(anchor) end)
+        miniMenu:Add("Restore defaults", function() self:ResetCategories() end)
+        return
+    end
+    local mouse = Mouse.GetPosition()
+    local highlighted = self:GetHighlightedCard(mouse)
+    local row = highlighted and highlighted.row
+    if not row and self.categorySidebar and self.categorySidebar:AddContextMenu(miniMenu) then return end
+    if not self.rowsReady or not self.noteHit or self.listScroll.root.visibleGlobal == false then return end
+    if not row then
+        local x, y = Overlay.Mouse(self.listScroll.root, mouse)
+        if not x or x < self.noteHit.x or x >= self.noteHit.x + self.noteHit.width
+            or y < 0 or y >= self.listScroll.root.height then return end
+        row = NoteLayout.Hit(self.noteRows, x, y + self.listScroll.scrollY)
+    end
+    if not row or not row.component or row.component.hidden or row.component.visibleGlobal == false then return end
+    local notes, note = self.data.notes, row.note
+    local function select(action)
+        if self.destroyed or self.view ~= "list" or self.noteDrag or self.data.notes ~= notes then return end
+        for index, current in ipairs(notes) do
+            if current == note then
+                self.scroll = self.listScroll.scrollY
+                self:Edit(index, action)
+                return
             end
-            miniMenu:Add("Edit", function() select("edit") end)
-            miniMenu:Add("Color", function() select("color") end)
-            miniMenu:Add("Delete", function() select("delete") end)
-            return
         end
     end
-end
-
-function NoteList:UpdateProgressBars()
-    for _, row in ipairs(self.noteRows or {}) do
-        if row.progressTrack then
-            local hidden = row.progress == nil or self.settings.showProgressBars == false or row.progress.statusOnly == true
-            row.progressTrack.hidden = hidden
-            row.progressBar.hidden = hidden or (row.progress.fraction or 0) <= 0
-        end
-    end
+    miniMenu:Add("Delete note", function()
+        if self.data.notes == notes then self:DeleteRow(row, row.component) end
+    end)
+    miniMenu:Add("Color", function() select("color") end)
+    miniMenu:Add("Edit", function() select("edit") end)
 end
 
 function NoteList:RefreshTracking(skipLayout)
@@ -1101,8 +1193,12 @@ function NoteList:RefreshTracking(skipLayout)
     for _, row in ipairs(self.noteRows or {}) do
         if row.note.tracking then
             row.trackingIcon = Tracking.Icon(row.note.tracking)
-            local progress = Tracking.Read(row.note.tracking)
-            if row.progressText ~= progress.text then row.layoutWidth, needsLayout = nil, true end
+            local progress, itemProgress = readProgress(row)
+            local showsProgress = NoteContent.ShowsProgress(progress, self.settings.showProgressBars)
+            if row.progressText ~= progress.text
+                or (row.progressBarStyle ~= nil) ~= showsProgress then
+                row.layoutWidth, needsLayout = nil, true
+            end
             row.progress, row.progressText = progress, progress.text
             local requirements = Tracking.Requirements(row.note.tracking)
             row.fullRequirements = requirements
@@ -1110,12 +1206,16 @@ function NoteList:RefreshTracking(skipLayout)
             local signature = requirementsSignature(requirements)
             if row.requirementSignature ~= signature then row.layoutWidth, needsLayout = nil, true end
             row.requirements, row.requirementSignature = requirements, signature
-            local strip = not row.compact and stripDescriptor(row.note, progress, self.settings) or nil
+            local strip = not row.compact and stripDescriptor(row.note, progress, self.settings, itemProgress) or nil
+            local bounds = row.contentPlan and row.contentPlan.itemStrip
+            if strip and bounds then strip:HeightFor(bounds.width) end
             if row.stripPlan and (not strip or row.stripPlan.height ~= strip.height or row.stripPlan.signature ~= strip.signature)
                 or strip and not row.stripPlan then row.layoutWidth, needsLayout = nil, true end
             row.stripPlan = strip
             if not row.slot then row.itemStrip = strip end
-            if row.slot and row.itemStrip and row.itemStrip ~= strip then row.itemStrip:Refresh(nil, progress) end
+            if row.slot and row.itemStrip and row.itemStrip ~= strip then
+                row.itemStrip:Refresh(nil, strip and (strip.kind == "list" and progress or strip.itemProgress))
+            end
             if row.note.tracking.category == "Slayer" then
                 local ok, rich = pcall(Tracking.QuestTooltip, row.note.tracking)
                 row.rich = ok and hoverPreview(row.note, rich) or nil

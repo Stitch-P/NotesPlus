@@ -25,9 +25,7 @@ function ActionBarTooltip.new(parent)
     self.root = self.tooltip.root
     self.root.clickthrough = true
     self.tooltip.label.hidden = true
-    WindowStyle.ApplyTooltip(self.tooltip)
-    self.preview = ActionBarPreview.new(self.root, nil, {},
-        {x = PADDING, y = PADDING, width = GRID_WIDTH, editable = false, passive = true})
+    WindowStyle.ApplyTooltip(self.tooltip, function() self:Hide() end)
     return self
 end
 
@@ -51,8 +49,13 @@ function ActionBarTooltip:Show(target, bar)
     local padding = math.min(PADDING, math.floor((math.min(availableWidth, availableHeight) - 15) / 2))
     local gridWidth = math.max(1, math.min(GRID_WIDTH, availableWidth - padding * 2))
     local gridHeight = math.max(1, availableHeight - padding * 2)
+    if not self.preview then
+        self.preview = ActionBarPreview.new(self.root, normalized, {},
+            {x = padding, y = padding, width = gridWidth, editable = false, passive = true})
+    else
+        self.preview:SetBar(normalized)
+    end
     self.preview:SetBounds(padding, padding, gridWidth, gridHeight)
-    self.preview:SetBar(normalized)
     local popupWidth = math.max(21, gridWidth + padding * 2)
     local popupHeight = math.max(21, self.preview.height + padding * 2)
     self.target:SetPos(x, y)
@@ -67,6 +70,7 @@ end
 
 function ActionBarTooltip:Hide()
     self.hoverTarget = nil
+    if self.preview then self.preview:Destroy(); self.preview = nil end
     if self.tooltip then self.tooltip:Hide() end
 end
 

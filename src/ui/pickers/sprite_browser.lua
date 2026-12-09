@@ -34,9 +34,9 @@ function Browser.new(parent, width, height, selected, choose, back, ownerContext
     if context then
         prettyui.Tooltip.registerContext(self.root, context.parent, context.position, ownerContext or context)
     end
-    self.search = prettyui.TextField.new(self.root, Components.Options({x = 8, y = 6, height = 28, width = 200,
+    self.search = Components.TextField(self.root, {x = 8, y = 6, height = 28, width = 200,
         placeholder = self.itemsOnly and "Search items" or "Search game sprites and items", text = "", maxLength = 120,
-        onChange = function(_, _, value) self:Search(value) end}))
+        onChange = function(_, _, value) self:Search(value) end})
     WindowStyle.ApplyInput(self.search.root)
     self.search.root.text.maxLines = 1
     self.search.root.scrollbar.visible = false

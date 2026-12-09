@@ -175,8 +175,7 @@ function Journal:Layout()
     local pageWidth = width / 2
     place(self.backgrounds[1], x, y, pageWidth, height)
     place(self.backgrounds[2], x + pageWidth, y, pageWidth, height)
-    local fontName, fontSize = Base.NoteFont(self.settings)
-    if width < 700 then fontSize = math.min(fontSize, 12); fontName = "NOTOSANS_" .. fontSize end
+    local fontName = Base.NoteFont(self.settings, width < 700 and 12 or nil)
     local font = config.Font[fontName]
     local textWidth = math.max(1, math.floor(width * 0.4))
     local lineHeight = math.max(22, font.baseline + 6)

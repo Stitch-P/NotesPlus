@@ -5,6 +5,7 @@ local Base = require("src/ui/views/view")
 -- It plugs into the note list the same way the item strip does (same methods), so the list treats both alike.
 
 local Tracking = require("src/tracking/model")
+local Vars = require("src/tracking/core/vars")
 local WindowStyle = require("src/ui/window/window_style")
 local Detached = require("src/ui/shared/detached_ui")
 local QuestTooltip = require("src/ui/tracking/quest_tooltip")
@@ -176,7 +177,7 @@ function BossList.Entries(items)
         if type(progress.current) == "number" and type(progress.target) == "number" and progress.target > 1 and not progress.owned
             and item.kind ~= "timer" and not item.ownedVar
             and not text:find("%d%s*/%s*%d") then
-            text = text .. " - " .. math.floor(progress.current) .. " / " .. math.floor(progress.target)
+            text = text .. " - " .. Vars.withCommas(progress.current) .. " / " .. Vars.withCommas(progress.target)
         end
         entries[#entries + 1] = {text = text, done = progress.complete == true}
     end

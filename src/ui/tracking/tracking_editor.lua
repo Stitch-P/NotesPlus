@@ -15,7 +15,11 @@ local TEXT = 0xE7D7B0FF
 local MUTED = 0xB7B1A7FF
 local GOLD = 0xF2C66DFF
 local FORM_HEIGHT = 502
+local MIN_MODEL_PREVIEW_WIDTH = 336
+local MIN_MODEL_DESCRIPTION_WIDTH = 176
+local MODEL_DESCRIPTION_GAP = 16
 local RANDOM_PENDING = "Wait for the random goal to finish, or change a tracking selection to cancel it."
+local GOALS_CHANGED = "Available goals changed. Reopen the editor to refresh the list."
 
 local function safeText(value)
     return tostring(value or ""):gsub("<[Bb][Rr]%s*/?>", " "):gsub("<", "["):gsub(">", "]")
@@ -45,13 +49,13 @@ local function entries(values, label)
     return result
 end
 
-local function matchingIndex(values, selected)
+local function matchingIndex(values, selected, fallback)
     for index, value in ipairs(values) do
         if value == selected or (type(value) == "table" and type(selected) == "table"
             and (value.key ~= nil and value.key == selected.key
                 or value.key == nil and selected.key == nil and value.name ~= nil and value.name == selected.name)) then return index end
     end
-    return 1
+    return fallback or 1
 end
 
 function Editor:Track(control)
@@ -115,14 +119,14 @@ function Editor:PrepareRandomGoal(result)
         for index, group in ipairs(self.groups) do
             if group.name == groupName then groupIndex = index break end
         end
-        if not groupIndex then self:ShowMessage("Choose this type again to refresh its goals."); return end
+        if not groupIndex then self:ShowMessage(GOALS_CHANGED); return end
         self.group = self.groups[groupIndex]
         if self.group.subs then
             local subIndex
             for index, entry in ipairs(self.group.subs) do
                 if entry.name == sub then subIndex = index break end
             end
-            if not subIndex then self:ShowMessage("Choose this type again to refresh its goals."); return end
+            if not subIndex then self:ShowMessage(GOALS_CHANGED); return end
             self.group = self:WithSub(self.group, subIndex)
         end
         self.groupCombo:Select(groupIndex, false)
@@ -198,6 +202,7 @@ function Editor:CollectionTargets()
 end
 
 function Editor:CurrentTitle()
+    if not self.category then return "" end
     if self.componentMode then
         return Tracking.CollectionTitle(self.category, self.group, self.componentPicker:GetSelected(), self:CollectionTargets())
     end
@@ -268,9 +273,9 @@ function Editor:UpdateCollectionMode()
         and (not mixedCollection(self.category) or option and option.kind == "collection")
     if not enabled then self:ReleaseCollection() end
     self.componentMode = enabled == true
-    self.description.hidden = self.componentMode
+    self.description.hidden = self.componentMode or self.category == nil
     self.singleOption = Tracking.IsSingleOption(self.category, self.group)
-    local hideOptions = Tracking.IsCollection(self.category, self.group) and not mixedCollection(self.category) or self.singleOption
+    local hideOptions = not self.category or Tracking.IsCollection(self.category, self.group) and not mixedCollection(self.category) or self.singleOption
     self:SetControlHidden(self.optionCombo, hideOptions)
     local singular, plural = self:CollectionNames()
     self.trackLabel.content = hideOptions and not self.singleOption and ("Select " .. plural) or "Track"
@@ -324,8 +329,7 @@ function Editor:Focus(control)
     if self.callbacks.focus then self.callbacks.focus(control) end
 end
 
-function Editor:Combo(y, values, label, selected, changed)
-    local choices = entries(values, label)
+function Editor:Combo(y, choices, selected, changed, allowReselect)
     if #choices == 0 then choices = {{id = 1, label = "(none)", order = 1}} end
     local combo = self:Track(prettyui.ComboBox.new(self.content, Components.Options({
         x = 12, y = y, width = self.width - 24, height = 30,
@@ -336,7 +340,7 @@ function Editor:Combo(y, values, label, selected, changed)
         end
     })))
     DropdownFilter.Batch(combo)
-    DropdownLayout.FitToWindow(combo)
+    DropdownLayout.FitToWindow(combo, allowReselect)
     combo.root:Subscribe(ui.Hook.ONCLICK, function()
         self:Focus(combo)
         return true
@@ -414,7 +418,7 @@ function Editor:UpdateOption(prefill, deferLayout)
     local option = self:SelectedOption()
     local fixed, fixedValue = Tracking.TargetPolicy(self.category, option)
     local single = fixed and not (option.savedTracking and option.savedTracking.items) and (fixedValue == nil or fixedValue == 1)
-    self.hideTarget = option ~= nil and (option.statusOnly == true or option.dynamicTarget == true or single == true)
+    self.hideTarget = not self.category or option ~= nil and (option.statusOnly == true or option.dynamicTarget == true or single == true)
     self:SetControlHidden(self.target, self.hideTarget)
     self.targetLabel.hidden = self.hideTarget
     local category, group = self.category, self.group
@@ -426,7 +430,8 @@ function Editor:UpdateOption(prefill, deferLayout)
     self.target:SetDisabled(fixedTarget or option == nil)
     self.target:SetPlaceholder(targetPlaceholder(category, option))
     self.targetLabel.content = collection and "Items to collect" or Tracking.IsSkillLevels(category, group) and "Target level" or "Target value"
-    self.hint.content = option and safeText(Tracking.Hint(category, group, option)) or "All tracking entries in this selection are complete."
+    self.hint.content = option and safeText(Tracking.Hint(category, group, option))
+        or ((not category or category == "Combat") and "" or "All tracking entries in this selection are complete.")
     self:UpdateCurrent()
     self.description.content = option and safeText(oneLine(option.description)) or ""
     self.optionCombo:SetTooltip(option and option.description or nil)
@@ -436,9 +441,22 @@ function Editor:UpdateOption(prefill, deferLayout)
     if not deferLayout then self:Layout() end
 end
 
+function Editor:ReleaseModelPreview()
+    if self.modelPreview then self.modelPreview:Destroy(); self.modelPreview = nil end
+    self.modelShown = false
+end
+
+function Editor:SetPreviewActive(active)
+    if (self.previewActive ~= false) == active then return end
+    self.previewActive = active
+    self:UpdatePreview()
+    if active then self:Layout() end
+end
+
 function Editor:UpdatePreview()
     self.iconRevision = Tracking.IconRevision and Tracking.IconRevision() or 0
     if self.preview then self.preview:Destroy(); self.preview = nil end
+    if self.previewActive == false then self:ReleaseModelPreview(); return end
     local petPreview = self.componentMode and Tracking.IsPetGroup(self.category, self.group)
     local option = petPreview and self.petPreviewOption or self:SelectedOption()
     local bossPreview = not self.componentMode and (self.category == "Bossing" or self.category == "Combat")
@@ -454,9 +472,9 @@ function Editor:UpdatePreview()
         self.description.content = option and safeText(oneLine(petPreview and option.label or option.description)) or ""
         if reference then
             if not self.modelPreview then self.modelPreview = ModelScene.new(self.content) end
-            self.modelShown = self.modelPreview:Apply(reference) == true
+            if self.modelPreview then self.modelShown = self.modelPreview:Apply(reference) == true end
         end
-        if self.modelPreview then self.modelPreview:SetHidden(not self.modelShown) end
+        if not self.modelShown then self:ReleaseModelPreview() end
         if petPreview then self.description.hidden = not self.modelShown
         elseif not self.modelShown and self.description.content == "" then
             self.description.content = "Boss model is not available."
@@ -464,8 +482,7 @@ function Editor:UpdatePreview()
         if self.clipScrollY ~= nil then self:Clip(self.clipScrollY, self.clipViewportHeight) end
         return
     end
-    self.modelShown = false
-    if self.modelPreview then self.modelPreview:Hide() end
+    self:ReleaseModelPreview()
     if self.tabbed and self.componentMode then return end
     local ref
     if option then ref = Tracking.Icon(option)
@@ -495,7 +512,8 @@ function Editor:LoadOptions(selected, targetText)
     self:LoadSubs()
     self:ReleaseCollection()
     self.componentMode = false
-    self.options = Tracking.Options(self.category, self.group)
+    local allAchievementsComplete
+    self.options, allAchievementsComplete = Tracking.Options(self.category, self.group, self.savedTracking)
     if mixedCollection(self.category) then
         -- Some lists are only offered as the collection (the Slayer Codex's souls), not one by one as well.
         local pickerLabel, collectionOnly = Tracking.CollectionPickerLabel(self.category, self.group)
@@ -515,9 +533,18 @@ function Editor:LoadOptions(selected, targetText)
         self.options = ordinary
     end
     local hideOptions = Tracking.IsCollection(self.category, self.group) and not mixedCollection(self.category)
-    self.optionCombo:SetEntries(hideOptions and {} or entries(self.options, function(option) return option.label end),
-        matchingIndex(self.options, selected))
-    self.optionCombo:SetDisabled(hideOptions or #self.options == 0)
+    local noOptions = #self.options == 0
+    if hideOptions or noOptions then
+        self.optionCombo:Clear()
+    else
+        local choices = entries(self.options, function(option) return option.label end)
+        local selection = matchingIndex(self.options, selected, self.category == "Combat" and selected ~= nil and 0)
+        if selection == 0 then table.insert(choices, 1, {id = 0, label = "Choose an achievement", order = 0}) end
+        self.optionCombo:SetEntries(choices, selection)
+    end
+    self.optionCombo.input.emptyText = self.category == "Combat" and noOptions
+        and (allAchievementsComplete and "All achievements complete" or "No achievements available") or ""
+    self.optionCombo:SetDisabled(hideOptions or noOptions)
     self:UpdateOption(true, true)
     if targetText ~= nil and not self.componentMode then self.target:SetText(targetText, false) end
     if not self.componentMode and self:SelectedOption() and self:SelectedOption().userTarget then self:UpdateCurrent() end
@@ -525,9 +552,23 @@ function Editor:LoadOptions(selected, targetText)
     self:Layout()
 end
 
+function Editor:RefreshCombatOptions()
+    if self.category ~= "Combat" then return end
+    for _, option in ipairs(self.options) do
+        local allowed, message = Tracking.CanTrackCombat(self.group, option, self.savedTracking)
+        if not allowed then
+            local selected = self:SelectedOption()
+            self:LoadOptions(selected or false, self.target:GetText())
+            if selected and not self:SelectedOption() then self:ShowMessage(message) end
+            return
+        end
+    end
+end
+
 function Editor:LoadCategory(category, selectedGroup, selectedOption, targetText)
     self:CancelRandomGoal()
     self.category = category
+    if self.randomButton then self:SetControlHidden(self.randomButton, not category) end
     self:UpdateRandomButton()
     self.groups = Tracking.Groups(category)
     local groupIndex = matchingIndex(self.groups, selectedGroup)
@@ -538,8 +579,10 @@ function Editor:LoadCategory(category, selectedGroup, selectedOption, targetText
         for index, entry in ipairs(self.group.subs) do if entry.name == sub then subIndex = index end end
         self.group = self:WithSub(self.group, subIndex)
     end
-    self.groupCombo:SetEntries(entries(self.groups, function(group) return group.label or group.name end), groupIndex)
     local hasGroups = #self.groups > 0
+    if hasGroups then
+        self.groupCombo:SetEntries(entries(self.groups, function(group) return group.label or group.name end), groupIndex)
+    else self.groupCombo:Clear() end
     self.hasGroups = hasGroups
     self:SetControlHidden(self.groupCombo, not hasGroups)
     self.groupLabel.hidden = not hasGroups
@@ -574,15 +617,25 @@ function Editor:Commit()
         return nil, RANDOM_PENDING
     end
     local tracking, title, targets, filledTargets
-    if self.componentMode then
+    if not self.category then
+        title = ""
+    elseif self.componentMode then
         targets, filledTargets = self:CollectionTargets()
         tracking, title = Tracking.BuildCollection(self.category, self.group, self.componentPicker:GetSelected(), targets, self.previous)
     else
         local option = self:SelectedOption()
         if not option then self:ShowMessage("Choose what to track."); return nil, "Choose what to track." end
+        if self.category == "Combat" then
+            local allowed, message = Tracking.CanTrackCombat(self.group, option, self.savedTracking)
+            if not allowed then
+                self:LoadOptions(option)
+                self:ShowMessage(message)
+                return nil, message
+            end
+        end
         tracking, title = Tracking.Build(self.category, self.group, option, self.target:GetText(), self.previous)
     end
-    if not tracking then self:ShowMessage(title); return nil, title end
+    if self.category and not tracking then self:ShowMessage(title); return nil, title end
     if self.callbacks.apply then
         local ok, message = self.callbacks.apply(tracking, title, self.selectionTitle)
         if ok == false or message ~= nil then
@@ -667,12 +720,26 @@ function Editor:AddAll()
         .. (skipped and skipped > 0 and (" (" .. skipped .. " skipped).") or "."))
 end
 
+local function controlRoot(editor, control)
+    return control == editor.target and editor.targetHost or control.root
+end
+
+local function setControlHidden(editor, control, root, hidden)
+    if root.hidden == hidden then return end
+    root.hidden = hidden
+    if control == editor.target and not hidden then
+        root:MoveToFront()
+        control.root:MoveToFront()
+        control.root:UpdateLayout()
+    end
+end
+
 function Editor:SetControlHidden(control, hidden)
     if self.inline then
         self.logicalHidden = self.logicalHidden or {}
         self.logicalHidden[control] = hidden == true
     end
-    control.root.hidden = hidden == true
+    setControlHidden(self, control, controlRoot(self, control), hidden == true)
 end
 
 local function measuredHeight(value, width, minimum)
@@ -691,22 +758,24 @@ function Editor:LayoutSelectorRow(width, y, place)
     local fields = {{label = self.typeLabel, control = self.categoryCombo}}
     if self.hasGroups then fields[#fields + 1] = {label = self.groupLabel, control = self.groupCombo} end
     if self.hasSubs then fields[#fields + 1] = {label = self.subLabel, control = self.subCombo} end
-    local showOptions = (not self.componentMode or mixedCollection(self.category)) and not self.singleOption
+    local showOptions = self.category and (not self.componentMode or mixedCollection(self.category)) and not self.singleOption
     self.trackLabel.hidden = not showOptions
     if showOptions then fields[#fields + 1] = {label = self.trackLabel, control = self.optionCombo} end
-    local columns = math.min(#fields, math.max(1, math.floor((width + 12) / 192)))
+    local columns = math.min(self.category and #fields or 3, math.max(1, math.floor((width + 12) / 192)))
     if #fields == 4 and columns == 3 then columns = 2 end
     local fieldWidth = math.max(1, math.floor((width - (columns - 1) * 12) / columns))
     for index, field in ipairs(fields) do
         local column, row = (index - 1) % columns, math.floor((index - 1) / columns)
-        local span = #fields % columns == 1 and index == #fields and width or fieldWidth
+        local span = self.category and #fields % columns == 1 and index == #fields and width or fieldWidth
         local x, top = 8 + column * (fieldWidth + 12), y + row * 56
         place(field.label, x, top, span, 18)
-        local randomWidth = field.control == self.categoryCombo and self.randomButton and 36 or 0
+        local randomWidth = field.control == self.categoryCombo and self.category and self.randomButton and 36 or 0
         place(field.control.root, x, top + 20, span - randomWidth, 28)
         if randomWidth > 0 then place(self.randomButton.root, x + span - 28, top + 20, 28, 28) end
     end
     y = y + math.ceil(#fields / columns) * 56
+    self:SetControlHidden(self.selectorDivider, not self.category)
+    if not self.category then return y end
     place(self.selectorDivider.root, 8, y, width, self.selectorDivider.root.height)
     return y + self.selectorDivider.root.height
 end
@@ -749,6 +818,10 @@ function Editor:Layout()
         component:SetPos(x, y)
         component:SetSize(math.max(1, w), h)
     end
+    local function placeTarget(x, y, w)
+        place(self.targetHost, x, y, w, 28)
+        place(self.target.root, 0, 0, w, 28)
+    end
     local y = self.inline and 0 or 48
     if self.introLabel then place(self.introLabel, 8, 8, width, 36) end
     if self.tabbed then
@@ -756,9 +829,9 @@ function Editor:Layout()
         self.collectionLabel.hidden = not self.componentMode
     else
         place(self.typeLabel, 8, y, width, 18)
-        local randomWidth = self.randomButton and 36 or 0
+        local randomWidth = self.category and self.randomButton and 36 or 0
         place(self.categoryCombo.root, 8, y + 20, width - randomWidth, 28)
-        if self.randomButton then place(self.randomButton.root, width - 20, y + 20, 28, 28) end
+        if randomWidth > 0 then place(self.randomButton.root, width - 20, y + 20, 28, 28) end
         y = y + 56
         if self.hasGroups then
             place(self.groupLabel, 8, y, width, 18)
@@ -770,8 +843,8 @@ function Editor:Layout()
             place(self.subCombo.root, 8, y + 20, width, 28)
             y = y + 56
         end
-        self.trackLabel.hidden = false
-        place(self.trackLabel, 8, y, width, 18)
+        self.trackLabel.hidden = not self.category
+        if self.category then place(self.trackLabel, 8, y, width, 18) end
     end
     if self.componentMode then
         if self.tabbed then
@@ -784,41 +857,41 @@ function Editor:Layout()
             local labelHeight = measuredHeight(self.description.content, width, 18)
             place(self.description, 8, y, width, labelHeight)
             y = y + labelHeight + 4
-            self.previewAvailableWidth = width
-            local _, modelHeight = self.modelPreview:Measure(width)
             self.previewY = y
-            self.modelPreview:SetBounds(8, y, width)
-            y = y + modelHeight + 32
+            y = y + self.modelPreview:SetBounds(8, y, width, 32)
         end
         self.componentPicker:SetBounds(8, y, width)
         y = y + self.componentPicker.height + 8
-    else
+    elseif self.category then
         if not self.tabbed then
             place(self.optionCombo.root, 8, y + 20, width, 28)
             y = y + 56
         end
         self.previewY = y
-        local modelArea, modelHeight = 0, 0
-        local hasDescription = self.description.content ~= ""
-        local descriptionBelow = false
+        local descriptionX, descriptionY, modelHeight = 48, y, 0
         if self.modelShown then
-            self.previewAvailableWidth = hasDescription and math.max(160, width - 240) or width
-            modelArea, modelHeight = self.modelPreview:Measure(self.previewAvailableWidth)
-            descriptionBelow = hasDescription and modelArea + 176 > width
-            if descriptionBelow then
-                self.previewAvailableWidth = width
-                modelArea, modelHeight = self.modelPreview:Measure(width)
+            local modelWidth = width
+            local descriptionBelow = false
+            if self.description.content ~= "" then
+                local cellsWidth = self.modelPreview:Measure(width)
+                local sideWidth = math.max(MIN_MODEL_PREVIEW_WIDTH, cellsWidth + 32)
+                descriptionBelow = width - sideWidth - MODEL_DESCRIPTION_GAP < MIN_MODEL_DESCRIPTION_WIDTH
+                if not descriptionBelow then
+                    modelWidth = sideWidth
+                    descriptionX = 8 + sideWidth + MODEL_DESCRIPTION_GAP
+                end
             end
-            self.modelPreview:SetBounds(8, y, self.previewAvailableWidth)
+            modelHeight = self.modelPreview:SetBounds(8, y, modelWidth, 16)
+            if descriptionBelow then
+                descriptionX = 8
+                descriptionY = y + modelHeight + 8
+            end
         end
-        local descriptionX = modelArea > 0 and modelArea + 16 or 48
-        local descriptionY = y
-        if descriptionBelow then descriptionX, descriptionY = 8, y + modelHeight + 8 end
         local descriptionWidth = math.max(1, width - descriptionX + 8)
         local descriptionHeight = measuredHeight(self.description.content, descriptionWidth)
-        local previewHeight = descriptionBelow and modelHeight + 8 + descriptionHeight
-            or math.max(32, modelHeight, descriptionHeight)
-        place(self.description, descriptionX, descriptionY, descriptionWidth, descriptionBelow and descriptionHeight or previewHeight)
+        local descriptionOffset = descriptionY - y
+        local previewHeight = math.max(32, modelHeight, descriptionOffset + descriptionHeight)
+        place(self.description, descriptionX, descriptionY, descriptionWidth, previewHeight - descriptionOffset)
         if self.preview then
             local size = self.preview.width
             self.preview:SetPos(8 + (32 - size) / 2, y + (32 - size) / 2)
@@ -829,7 +902,7 @@ function Editor:Layout()
         local labelHeight = measuredHeight(self.targetLabel.content, width, 18)
         if self.tabbed and self.componentMode and width >= 480 then
             place(self.targetLabel, 8, y + 5, 180, labelHeight)
-            place(self.target.root, 196, y, 160, 28)
+            placeTarget(196, y, 160)
             place(self.setAllButton.root, 364, y, 80, 28)
             y = y + math.max(28, labelHeight + 5) + 4
         else
@@ -837,20 +910,20 @@ function Editor:Layout()
             local inputY = y + labelHeight + 2
             if self.componentMode and width >= 176 then
                 local inputWidth = math.min(160, width - 88)
-                place(self.target.root, 8, inputY, inputWidth, 28)
+                placeTarget(8, inputY, inputWidth)
                 place(self.setAllButton.root, 8 + inputWidth + 8, inputY, 80, 28)
                 y = inputY + 32
             elseif self.componentMode then
-                place(self.target.root, 8, inputY, width, 28)
+                placeTarget(8, inputY, width)
                 place(self.setAllButton.root, 8, inputY + 34, width, 28)
                 y = inputY + 68
             else
-                place(self.target.root, 8, inputY, math.min(160, width), 28)
+                placeTarget(8, inputY, math.min(160, width))
                 y = inputY + 32
             end
         end
     end
-    if not (self.tabbed and self.componentMode) then
+    if self.category and not (self.tabbed and self.componentMode) then
         local currentHeight = measuredHeight(self.current.content, width, 18)
         place(self.current, 8, y, width, currentHeight)
         y = y + currentHeight + 4
@@ -899,11 +972,11 @@ function Editor:Clip(scrollY, viewportHeight)
     if not self.inline or self.destroyed then return end
     self.clipScrollY, self.clipViewportHeight = scrollY or 0, viewportHeight or 0
     for _, control in ipairs(self.controls) do
-        local root = control.root
+        local root = controlRoot(self, control)
         if root then
             local top = self.root.y + root.y - self.clipScrollY
             local hidden = self.logicalHidden[control] or top < 0 or top + root.height > self.clipViewportHeight
-            root.hidden = hidden == true
+            setControlHidden(self, control, root, hidden == true)
             if hidden and control._Close then control:_Close() end
         end
     end
@@ -919,7 +992,9 @@ function Editor:Snapshot()
     if self.destroyed then return nil end
     self:CancelRandomGoal()
     self:RememberCollection()
-    return {category = self.category, group = self.group, option = self.options[self.optionCombo:GetSelectedID()],
+    local option = self.options[self.optionCombo:GetSelectedID()]
+    if self.category == "Combat" and option == nil then option = false end
+    return {category = self.category, group = self.group, option = option,
         targetText = self.target:GetText(), previous = Tracking.Normalize(self.previous),
         selectionTitle = self.selectionTitle, committedTitle = self.committedTitle, collectionDrafts = self.collectionDrafts,
         dirty = self.dirty == true, randomHistory = self.randomHistory}
@@ -928,43 +1003,56 @@ end
 local function buildControls(self, category)
     local width = math.max(1, self.width - (self.inline and 16 or 24))
     self.typeLabel = self:Label("Type", 8, 0, width, 18, GOLD)
-    self.categoryCombo = self:Combo(0, self.categories, function(value) return Tracking.CategoryLabel(value) end,
-        matchingIndex(self.categories, category), function(index)
-            if self.categories[index] then self:LoadCategory(self.categories[index]) end
-        end)
+    local categoryChoices = entries(self.categories, Tracking.CategoryLabel)
+    if not self.savedTracking then table.insert(categoryChoices, 1, {id = 0, label = "Select Tracking", order = 0}) end
+    self.categoryCombo = self:Combo(0, categoryChoices, matchingIndex(self.categories, category, 0), function(index)
+        if index == 0 or self.categories[index] then self:LoadCategory(self.categories[index]) end
+    end)
     if self.randomize then
         self.randomButton = self:Track(prettyui.SimpleButton.new(self.content, id.Sprite.RS3_ICON_RANDOMISE_0, function()
             self:Queue(function() self:StartRandomGoal() end, false, true)
         end, Components.Options({x = 8, y = 0, width = 28, height = 28, iconSize = 18})))
     end
     self.groupLabel = self:Label("Boss", 8, 0, width, 18, GOLD)
-    self.groupCombo = self:Combo(0, {}, function(value) return value.label or value.name end, 1, function(index)
+    self.groupCombo = self:Combo(0, {}, 1, function(index)
         self.group = self.groups[index]
         if self.group and self.group.subs then self.group = self:WithSub(self.group, 1) end
         self:LoadOptions()
     end)
     self.subLabel = self:Label("Animal", 8, 0, width, 18, GOLD)
-    self.subCombo = self:Combo(0, {}, function(value) return value.name end, 1, function(index)
+    self.subCombo = self:Combo(0, {}, 1, function(index)
         if self.group and self.group.subs then
             self.group = self:WithSub(self.group, index)
             self:LoadOptions()
         end
     end)
     self.trackLabel = self:Label("Track", 8, 0, width, 18, GOLD)
-    self.optionCombo = self:Combo(0, {}, function(value) return value.label end, 1, function()
+    self.optionCombo = self:Combo(0, {}, 1, function()
         self:UpdateOption(true)
+    end, function()
+        return self.category == "Combat" and not self.dirty and not self.previous and self:SelectedOption() ~= nil
     end)
+    local openOptions = self.optionCombo._Open
+    self.optionCombo._Open = function(control, clearInput)
+        local query = clearInput == false and control.input.content
+        self:RefreshCombatOptions()
+        if query and not control.disabled and query ~= control.input.content then control:_SetInput(query) end
+        openOptions(control, clearInput)
+    end
     self.description = self:Label("", 48, 0, math.max(1, width - 40), 32, MUTED)
     self.targetLabel = self:Label("Target value", 8, 0, width, 18, GOLD)
-    self.target = self:Track(prettyui.TextField.new(self.content, Components.Options({x = 8, y = 0,
-        width = math.min(160, width), height = 28, maxLength = 16, text = "", placeholder = "Target",
+    local targetWidth = math.min(160, width)
+    self.targetHost = Components.New(ui.Layer, self.content, {x = 8, y = 0, width = targetWidth, height = 28})
+    self.targetHost.clickthrough = true
+    self.target = self:Track(Components.TextField(self.targetHost, {
+        width = targetWidth, height = 28, maxLength = 16, text = "", placeholder = "Target",
         onChange = function(control, _, value)
             self:CancelRandomGoal()
             local text = tostring(value or control:GetText())
             if self.built and text ~= self.lastTargetText then self.dirty = true end
             self.lastTargetText = text
             self:BatchTargetChanged()
-        end})))
+        end}))
     WindowStyle.ApplyInput(self.target.root)
     self.target.root.text.maxLines = 1
     self.target.root.scrollbar.visible = false
@@ -995,6 +1083,7 @@ function Editor.Mount(parent, tracking, callbacks, options)
     local self = setmetatable({parent = parent, callbacks = callbacks or {}, inline = true, tabbed = options.tabbed == true,
         randomize = options.randomize == true, randomHistory = snapshot and snapshot.randomHistory or {},
         controls = {}, logicalHidden = {}, previous = Tracking.Normalize(snapshot and snapshot.previous or tracking),
+        savedTracking = options.savedTracking,
         width = math.max(1, options.width or parent.width), footerHeight = options.footerHeight or 0,
         x = options.x or 0, y = options.y or 0, actionsParent = options.actionsParent}, Editor)
     self.root = Components.Host(parent)
@@ -1023,7 +1112,6 @@ function Editor.Mount(parent, tracking, callbacks, options)
     end
     local changedCategory = options.category ~= nil and options.category ~= category
     if changedCategory then category, group, option, targetText = options.category, nil, nil, nil end
-    category = category or self.categories[1]
     buildControls(self, category)
     self:LoadCategory(category, group, option, targetText)
     self.selectionTitle = snapshot and snapshot.selectionTitle or changedCategory and self.committedTitle or self:CurrentTitle()
@@ -1037,7 +1125,7 @@ end
 
 function Editor.Open(parent, tracking, callbacks)
     local self = setmetatable({parent = parent, callbacks = callbacks or {},
-        controls = {}, previous = Tracking.Normalize(tracking)}, Editor)
+        controls = {}, previous = Tracking.Normalize(tracking), savedTracking = tracking}, Editor)
     local windowWidth = math.min(560, parent.width)
     local windowHeight = math.min(FORM_HEIGHT + 40, parent.height)
     self.window = WindowStyle.New(parent, {
@@ -1055,7 +1143,6 @@ function Editor.Open(parent, tracking, callbacks)
     self.categories = Tracking.Categories()
     local category, group, option, targetText = Tracking.Selection(self.previous)
     self:InitializeCollections(category, group)
-    category = category or self.categories[1]
     buildControls(self, category)
     self:LoadCategory(category, group, option, targetText)
     self.selectionTitle = self:CurrentTitle()
@@ -1108,7 +1195,7 @@ function Editor:Destroy(detached)
             self.root:Destroy()
         end
     end
-    self.window, self.root, self.content, self.preview = nil, nil, nil, nil
+    self.window, self.root, self.content, self.preview, self.targetHost = nil, nil, nil, nil, nil
     if self.callbacks.closed then self.callbacks.closed() end
 end
 

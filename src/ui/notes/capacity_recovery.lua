@@ -1,6 +1,7 @@
 local Components = require("src/ui/shared/components")
 local Base = require("src/ui/views/view")
 local Notes = require("src/notes/notes")
+local Capacity = require("src/notes/display_capacity")
 
 local Recovery = {}
 local ROW_HEIGHT = 32
@@ -35,7 +36,7 @@ function Recovery.Layout(view, scroll)
     view.layingOutRows = true
     local viewport = view.listScroll
     scroll = scroll or viewport.scrollY
-    local height = math.max(1, view.height - view.listY - (view.countFooter or 70))
+    local height = math.max(1, view.height - view.listY - (view.countFooter or Capacity.MIN_FOOTER_HEIGHT))
     if viewport.width ~= view.listWidth or viewport.height ~= height then viewport:SetSize(view.listWidth, height) end
     local width = math.max(1, viewport.contentWidth - 16)
     view.recoveryNotice:SetSize(width, view.recoveryNoticeHeight)
@@ -58,7 +59,7 @@ function Recovery.Render(view)
     view:UpdateCount(view.capacityCost)
     view.listScroll = prettyui.SimpleView.new(view.surface, Components.Options({
         x = view.listX, y = view.listY, width = view.listWidth,
-        height = math.max(1, view.height - view.listY - (view.countFooter or 70)), scrollStep = 48,
+        height = math.max(1, view.height - view.listY - (view.countFooter or Capacity.MIN_FOOTER_HEIGHT)), scrollStep = 48,
     }))
     local width = math.max(1, view.listScroll.contentWidth - 16)
     view.recoveryNoticeHeight = 80

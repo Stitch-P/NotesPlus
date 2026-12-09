@@ -283,9 +283,14 @@ function Panel:Update(settings)
     if self.destroyed then return end
     local subjectsChanged = settings.showSubject ~= self.settings.showSubject
     local barsChanged = settings.showProgressBars ~= self.settings.showProgressBars
+        or settings.progressBarStyle ~= self.settings.progressBarStyle
+    local binsChanged = settings.showBin ~= self.settings.showBin
+    local capacityVisibilityChanged = settings.showDisplayCapacity ~= self.settings.showDisplayCapacity
     local displayOnly = true
     for key, value in pairs(self.settings) do
-        if key ~= "showProgressBars" and key ~= "showSubject" and settings[key] ~= value then
+        if key ~= "activePage" and key ~= "showProgressBars" and key ~= "progressBarStyle"
+            and key ~= "showSubject" and key ~= "showBin"
+            and key ~= "showDisplayCapacity" and settings[key] ~= value then
             displayOnly = false
             break
         end
@@ -301,11 +306,12 @@ function Panel:Update(settings)
             if self.activeView then self.activeView:Resize(self.window.width - 16, self.window.height) end
         end
         if self.activeView then
-            self.activeView.settings = settings
-            if self.activeView.view == "list" then
-                local subjectsUpdated = subjectsChanged and self.activeView:UpdateSubjects()
-                if barsChanged then self.activeView:UpdateProgressBars() end
-                if subjectsUpdated or barsChanged then self.activeView:LayoutRows(nil, true) end
+            local view = self.activeView
+            view.settings = settings
+            if view.view == "list" then
+                local subjectsUpdated = subjectsChanged and view:UpdateSubjects()
+                local footerChanged = capacityVisibilityChanged and view:LayoutCount()
+                if subjectsUpdated or barsChanged or binsChanged or footerChanged then view:LayoutRows(nil, true) end
             end
         end
         return

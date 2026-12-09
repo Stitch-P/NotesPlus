@@ -1,8 +1,8 @@
--- Invention: material counts, and which device blueprints you have unlocked.
-local baked = require("src/tracking/data/invention")
-local componentPerks = require("src/tracking/data/component_perks")
+-- Invention: material counts, and which device blueprints you have unlocked. Everything (materials, their perks and the
+-- research blueprints) is read from the game's tables by core/invention_source.lua.
 local InventionSource = require("src/tracking/core/invention_source")
 local COMPONENTS, PARTS, DEVICES, RESEARCH_GROUPS
+local componentPerks = {}
 
 local Invention = {}
 
@@ -31,19 +31,20 @@ local groupByName, optionByKey = {}, {}
 local materialOptionByKey, researchComponentByKey, researchMaterialByKey = {}, {}, {}
 local materialByName, materialByKey = {}, {}
 
--- The lists come from the game's own data the first time they're needed, with the snapshot in data/invention.lua as
--- the base and the fallback.
-local loaded, liveReport
+-- The lists come from the game's own tables the first time they can be read. Until then they are empty and the next
+-- call tries again.
+local loaded
 local function dataset()
     if loaded then return end
-    loaded = true
-    local ok, source = pcall(InventionSource.Load, baked)
-    if ok and source then
-        COMPONENTS, PARTS, DEVICES, RESEARCH_GROUPS = source.COMPONENTS, source.PARTS, source.DEVICES, source.RESEARCH_GROUPS
-        liveReport = source.report
-    else
-        COMPONENTS, PARTS, DEVICES, RESEARCH_GROUPS = baked.COMPONENTS, baked.PARTS, baked.DEVICES, baked.RESEARCH_GROUPS
+    local ok, source = pcall(InventionSource.Load)
+    if not ok or not source then
+        COMPONENTS, PARTS, DEVICES, RESEARCH_GROUPS = {}, {}, {}, {}
+        return
     end
+    loaded = true
+    groupCache = nil
+    COMPONENTS, PARTS, DEVICES, RESEARCH_GROUPS = source.COMPONENTS, source.PARTS, source.DEVICES, source.RESEARCH_GROUPS
+    componentPerks = source.PERKS
     for _, list in ipairs({COMPONENTS, PARTS}) do
         for _, item in ipairs(list) do
             materialByName[item[1]], materialByKey[item[2]] = item, item
@@ -88,15 +89,15 @@ local function blueprintOptions(list, researchComponents)
         local varName = "INVENT_BLUEPRINT_UNLOCKED_" .. math.floor(blueprint / 32)
         options[#options + 1] = {
             kind = "blueprint", varName = varName, key = varName .. ":" .. (blueprint % 32), label = name,
-            spriteName = type(sprite) == "string" and sprite or "#" .. sprite, description = details, steps = 1, defaultTarget = 1,
+            spriteName = sprite and ("#" .. sprite) or nil, description = details, steps = 1, defaultTarget = 1,
         }
     end
     return options
 end
 
 local function allGroups()
-    if groupCache then return groupCache end
     dataset()
+    if groupCache then return groupCache end
     local components = materialOptions()
     table.sort(components, function(a, b) return a.label:lower() < b.label:lower() end)
     groupCache = {{name = GROUP_COMPONENTS, options = components}}
@@ -123,10 +124,10 @@ local function allGroups()
     return groupCache
 end
 
--- "game" when the lists were refreshed from the game's data, plus what the game added that the plugin didn't know.
+-- "game" once the lists have been read from the game's tables, nil before.
 function Invention.source()
     dataset()
-    return liveReport and "game" or "snapshot", liveReport
+    return loaded and "game" or nil
 end
 
 function Invention.groups()
@@ -156,6 +157,7 @@ function Invention.researchComponentOption(key)
 end
 
 function Invention.perks(key)
+    dataset()
     if componentPerks[key] then return componentPerks[key] end
     allGroups()
     local material = researchMaterialByKey[key]

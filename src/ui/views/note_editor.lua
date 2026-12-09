@@ -105,7 +105,20 @@ function Editor:ActivateTab(name)
     if self.destroyed or self.clearing or not TAB_INDEX[name] then return end
     self:SyncDraftFields()
     if self.trackingEditor then self.trackingEditor:FlushPending() end
-    if self.activeTab then self:CloseTabOverlays(self.activeTab, self.activeTab == name) end
+    local previous = self.activeTab
+    if previous then self:CloseTabOverlays(previous, previous == name) end
+    if previous ~= name then
+        if previous == "gear" and self.gearEditor then
+            self.pendingEditorScrolls.gear = self.pages.gear.scrollY
+            self.gearEditor:Destroy()
+            self.gearEditor = nil
+        elseif previous == "actionBar" and self.actionBarEditor then
+            self.pendingEditorScrolls.actionBar = self.pages.actionBar.scrollY
+            self.draft.actionBarPreset = self.actionBarEditor.selectedPreset
+            self.actionBarEditor:Destroy()
+            self.actionBarEditor = nil
+        end
+    end
     self.categoryField:_Close()
     self.sectionCombo:_Close()
     self.activeInput = nil
@@ -114,6 +127,7 @@ function Editor:ActivateTab(name)
     if name == "tracking" and not self.trackingEditor then self:MountTrackingEditor()
     elseif name == "gear" and not self.gearEditor then self:MountGearEditor()
     elseif name == "actionBar" and not self.actionBarEditor then self:MountActionBarEditor() end
+    if self.trackingEditor then self.trackingEditor:SetPreviewActive(name == "tracking") end
     self:LayoutEditor(true)
 end
 
@@ -165,7 +179,7 @@ function Editor:CaptureActionBar(pending)
     self:SyncDraftFields()
     if pending.remove then
         self.draft.actionBar = nil
-        self.actionBarEditor:SetBar(nil)
+        if self.actionBarEditor then self.actionBarEditor:SetBar(nil) end
         self:LayoutEditor()
         return true
     end
@@ -173,7 +187,7 @@ function Editor:CaptureActionBar(pending)
     if not bar then self:Status(message); return nil, message end
     self.draft.actionBar = bar
     self.draft.actionBarPreset = bar.preset
-    self.actionBarEditor:SetBar(bar)
+    if self.actionBarEditor then self.actionBarEditor:SetBar(bar) end
     self:LayoutEditor()
     self:Status("Copied action bar " .. bar.preset .. ". Press Save to keep it.")
     return true
@@ -227,6 +241,7 @@ end
 
 function Editor:MountTrackingEditor()
     local draft = self.draft
+    local saved = draft.index and self.data.notes[draft.index]
     local initialCategory = draft.trackingType
         or not draft.tracking and not draft.trackingState and categoryTrackingType(self.data, draft.categoryID) or nil
     draft.trackingExpanded = true
@@ -304,25 +319,40 @@ function Editor:MountTrackingEditor()
             if self.trackingEditor == editor then self:LayoutEditor(true) end
         end
     }, {x = 0, y = 0, width = self.pages.tracking.contentWidth - 16, snapshot = draft.trackingState,
-        tabbed = true, randomize = draft.index == nil, category = initialCategory, actionsParent = self.surface})
+        savedTracking = saved and saved.tracking, tabbed = true, randomize = draft.index == nil,
+        category = initialCategory, actionsParent = self.surface})
     draft.trackingType = nil
+    if initialCategory and draft.index == nil and not draft.tracking and not draft.trackingState then
+        local tracker = self.trackingEditor
+        if initialCategory == "Combat" and tracker:SelectedOption() then tracker.dirty = true end
+        if self:UpdateTrackingTitle(tracker:CurrentTitle()) then self:LayoutEditor() end
+    end
     self.trackingEditor:NotifyTitle()
     self:TrackField(self.trackingEditor.target, true)
 end
 
 function Editor:CommitTracking()
     if self.trackingEditor then self.trackingEditor:FlushPending() end
-    if not self.trackingEditor then return true end
-    if self.trackingEditor.randomJob then
+    if self.trackingEditor and self.trackingEditor.randomJob then
         self:Status("Wait for the random goal to finish, or change a tracking selection to cancel it.")
         self:SelectTab("tracking")
         return nil
     end
-    if not self.trackingEditor.dirty then return true end
-    local ok, message = self.trackingEditor:Commit()
+    local ok, message
+    if self.trackingEditor and self.trackingEditor.dirty then
+        ok, message = self.trackingEditor:Commit()
+    else
+        local draft = self.draft
+        local tracking = draft.tracking
+        if not tracking or tracking.category ~= "Combat" then return true end
+        local saved = draft.index and self.data.notes[draft.index]
+        ok, message = Tracking.CanTrackCombat(tracking.group, tracking, saved and saved.tracking)
+    end
     if not ok then
         self:Status(message)
         self:SelectTab("tracking")
+        self.trackingEditor:RefreshCombatOptions()
+        self.trackingEditor:ShowMessage(message)
         self.pages.tracking:SetScrollPosition(self.trackingEditor.root.y + self.trackingEditor.message.y)
         return nil
     end

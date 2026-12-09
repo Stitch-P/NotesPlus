@@ -1,4 +1,5 @@
-local field = require("src/core/safe_values").Field
+local SafeValues = require("src/core/safe_values")
+local field = SafeValues.Field
 local ActionBar = {}
 
 ActionBar.SLOT_COUNT = 14
@@ -70,7 +71,7 @@ function ActionBar.Normalize(saved)
     for key in pairs(saved.slots) do
         if not integer(key, 1, ActionBar.SLOT_COUNT) then return nil, message end
     end
-    local copy = {preset = saved.preset, name = saved.name, slots = {}}
+    local copy = {preset = saved.preset, name = SafeValues.StripInlineSprites(saved.name), slots = {}}
     for index = 1, ActionBar.SLOT_COUNT do
         local slot = saved.slots[index]
         if type(slot) ~= "table" then return nil, "An action bar must contain all 14 slots." end
@@ -87,7 +88,7 @@ function ActionBar.Normalize(saved)
                 or (objectName == nil) == (spriteName == nil)
                 or (label ~= nil and not text(label, ActionBar.MAX_LABEL)) then return nil, message end
             copy.slots[index] = {type = slot.type, action = slot.action,
-                object = objectName, sprite = spriteName, label = label}
+                object = objectName, sprite = spriteName, label = optional(SafeValues.StripInlineSprites(label))}
         end
     end
     return copy

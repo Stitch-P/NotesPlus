@@ -2,16 +2,21 @@ local TextLayout = require("src/ui/shared/text_layout")
 
 local Content = {}
 
+function Content.ShowsProgress(progress, showProgressBars)
+    return progress ~= nil and showProgressBars ~= false and progress.statusOnly ~= true
+end
+
 local function measuredText(text, font, width)
     local lines = TextLayout.Lines(text or "", font, width)
     return table.concat(lines, "<br>"), #lines * font.baseline + 2, lines
 end
 
-local function requirementPlan(built, font, textX, textWidth, progress, progressY, progressHeight)
+local function requirementPlan(built, font, textX, plan, progressLineCount, leftInset)
+    local progressY, progressHeight = plan.progressY, plan.progressHeight
     if not built or #built.items == 0 then return nil, progressY + progressHeight end
     local size = built.size
-    local limit = textX + textWidth
-    local left = math.min(textX, math.max(8, limit - size))
+    local limit = textX + plan.textWidth
+    local left = math.min(textX, math.max(leftInset, limit - size))
     local width = math.max(1, limit - left)
     local prefixText, prefixHeight, prefixLines = measuredText("Requires:", font, width)
     local prefixWidth = math.min(width, font:GetStringWidth("Requires:", true) + 6)
@@ -19,9 +24,8 @@ local function requirementPlan(built, font, textX, textWidth, progress, progress
     for _, item in ipairs(built.items) do
         total = total + size + 2 + (item.textWidth and item.textWidth + 4 or size) + 10
     end
-    local progressLines = TextLayout.Lines(progress or "", font, textWidth)
-    local inlineX = textX + font:GetStringWidth(progress or "", true) + 8
-    local inline = #progressLines == 1 and inlineX + total <= limit
+    local inlineX = progressLineCount == 1 and textX + font:GetStringWidth(plan.progressText, false) + 8
+    local inline = inlineX and inlineX + total <= limit
     local x, y = inline and inlineX or left, inline and progressY or progressY + progressHeight + 4
     local result = {prefix = {x = x, y = y, width = prefixWidth, height = prefixHeight,
         text = prefixText, hidden = false}, items = {}}
@@ -79,21 +83,28 @@ local function subTaskSlots(list, font, textX, textWidth, startY)
     return slots, bottom
 end
 
-function Content.Plan(row, font, textWidth, iconSize, footerActions, cardWidth, showProgressBars)
+function Content.Plan(row, font, textWidth, iconSize, footerActions, cardWidth)
     textWidth = math.max(1, textWidth)
     local lines = TextLayout.Lines(row.text or "", font, textWidth)
-    local baseHeight = math.max(32, #lines * font.baseline + 14,
-        row.hasIcon and iconSize and iconSize + 12 or 0)
+    local ringSize = row.progressRingSize or 0
+    local progressInset = row.progressInset or 0
+    local horizontal = row.progressBarStyle == "Solid bar" or row.progressBarStyle == "Segmented"
+    local leadingSize = math.max(row.hasIcon and (iconSize or 0) or 0, ringSize)
+    local baseHeight = math.max(32, #lines * font.baseline + 14, leadingSize + 12)
     local plan = {lines = lines, textWidth = textWidth, progressY = #lines * font.baseline + 8,
         progressHeight = 0, progressText = "", subtasks = {}, footerHeight = footerActions and 28 or 0}
     local bodyHeight = baseHeight
     if row.progress then
         -- A compact note shows a one-line summary in place of the full progress text.
-        local shown = row.compactText or row.progress.text
-        plan.progressText, plan.progressHeight = measuredText(shown or "", font, textWidth)
+        local shown = row.compactText or row.progress.text or ""
+        plan.progressText = shown:gsub("\r\n", "<br>"):gsub("[\r\n]", "<br>")
+        local _, progressLineCount = font:GetStringHeightAndLineCount(
+            plan.progressText, textWidth, font.baseline, false, false, false)
+        progressLineCount = math.max(1, progressLineCount)
+        plan.progressHeight = progressLineCount * font.baseline + 2
         local bottom = plan.progressY + plan.progressHeight
-        plan.requirements, bottom = requirementPlan(row.reqs, font, row.textX, textWidth,
-            shown, plan.progressY, plan.progressHeight)
+        local leftInset = ringSize > 0 and row.textX or 8 + progressInset
+        plan.requirements, bottom = requirementPlan(row.reqs, font, row.textX, plan, progressLineCount, leftInset)
         if row.subTasks and #row.subTasks > 0 then
             plan.subtasks, bottom = subTaskSlots(row.subTasks, font, row.textX, textWidth, bottom + 2)
             -- More steps than fit: a "< 6-9 of 9 >" line pages through them.
@@ -106,21 +117,20 @@ function Content.Plan(row, font, textWidth, iconSize, footerActions, cardWidth, 
             end
         end
         if row.itemStrip then
-            local stripWidth = math.max(1, (cardWidth or row.textX + textWidth + 8) - 16)
+            local stripWidth = math.max(1, (cardWidth or row.textX + textWidth + 8) - 16 - progressInset)
             local stripHeight = row.itemStrip.HeightFor and row.itemStrip:HeightFor(stripWidth) or row.itemStrip.height
             if stripHeight > 0 then
-                plan.itemStrip = {x = 8, y = bottom + 6, width = stripWidth, height = stripHeight}
+                plan.itemStrip = {x = 8 + progressInset, y = math.max(bottom + 6, ringSize + 12), width = stripWidth, height = stripHeight}
                 bottom = plan.itemStrip.y + stripHeight
             end
         end
-        if showProgressBars == false then bodyHeight = math.max(baseHeight, bottom + 6)
-        else bodyHeight = math.max(baseHeight + font.baseline + 13, bottom + 17) end
+        if horizontal then bodyHeight = math.max(baseHeight + font.baseline + 13, bottom + 17)
+        else bodyHeight = math.max(baseHeight, bottom + 6) end
     end
-    plan.height = math.max(footerActions and showProgressBars ~= false and 100 or 32, bodyHeight + plan.footerHeight)
+    plan.height = math.max(horizontal and footerActions and 100 or 32, bodyHeight + plan.footerHeight)
     plan.naturalHeight = plan.height
     plan.bodyHeight = plan.height - plan.footerHeight
     plan.contentHeight = plan.bodyHeight
-    plan.progressBarY = plan.bodyHeight - 12
     return plan
 end
 

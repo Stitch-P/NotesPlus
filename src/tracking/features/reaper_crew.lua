@@ -139,7 +139,7 @@ function ReaperCrew.reward()
     if rewardLines ~= nil then return rewardLines or nil end
     rewardLines = false
     if not ConfigReader.Available() then return nil end
-    local achievement = ConfigReader.Achievement("CHEEVO_REAPER_CREW") or ConfigReader.Achievement(1779)
+    local achievement = ConfigReader.Achievement("CHEEVO_REAPER_CREW") or ConfigReader.Achievement(id.Achievement.CHEEVO_REAPER_CREW)
     local lines = ReaperCrew.parseReward(achievement and ConfigReader.Field(achievement, "reward"))
     if not lines or #lines == 0 then return nil end
     rewardLines = lines

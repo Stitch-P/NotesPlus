@@ -19,8 +19,24 @@ local function sameEntries(left, right)
 end
 
 function DropdownFilter.Batch(combo)
-    local displayed = visibleEntries(combo)
+    local dropdown = combo.dropdown
+    local setRows = dropdown.SetEntries
+    local displayed = {}
     local setEntries, clear = combo.SetEntries, combo.Clear
+    local close = combo._Close
+
+    function dropdown:SetEntries(values)
+        if combo.open then return setRows(self, values) end
+    end
+
+    if dropdown.rows[1] then dropdown:Clear() end
+
+    function combo:_Close()
+        if not self.root or not self.dropdown then return end
+        close(self)
+        if self.dropdown.rows[1] then self.dropdown:Clear() end
+        displayed = {}
+    end
 
     -- The box shows its choice in an input field, which prints colour tags as they are. An entry carrying the game's colours
     -- (titles) shows its plain text there, made invisible, with a text label on top that draws every colour. When the list
@@ -68,7 +84,7 @@ function DropdownFilter.Batch(combo)
 
     combo.SetEntries = function(control, values, selectedID)
         setEntries(control, values, selectedID)
-        displayed = visibleEntries(control)
+        displayed = control.open and visibleEntries(control) or {}
     end
 
     combo.Clear = function(control)

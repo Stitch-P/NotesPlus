@@ -1,6 +1,8 @@
 local Components = require("src/ui/shared/components")
 local WindowStyle = {}
 local activeTooltip = setmetatable({}, {__mode = "v"})
+local TOOLTIP_FILL_INSET = 4
+local TOOLTIP_BORDER_PARTS = {"bottomLeft", "bottomRight", "topLeft", "topRight", "left", "right", "bottom", "top"}
 
 function WindowStyle.New(parent, options)
     local configured = Components.Options(options)
@@ -50,6 +52,14 @@ function WindowStyle.ApplyInput(input)
     input.containerSprite.rgba = 0xFFFFFFFF
 end
 
+function WindowStyle.SizeToolbarIcon(button, size)
+    if button.contentType ~= "number" then return end
+    size = size or 24
+    local root = button.root
+    button.content:SetSize(size, size)
+    button.content:SetPos(math.floor((root.width - size) / 2), math.floor((root.height - size) / 2))
+end
+
 function WindowStyle.ApplyTooltip(tooltip, dismiss)
     if tooltip == nil or tooltip.notesStyleShow then return end
     local show = tooltip.Show
@@ -67,7 +77,12 @@ function WindowStyle.ApplyTooltip(tooltip, dismiss)
         local parts = rawget(self, "_parts")
         if parts and not parts.notesStyleApplied then
             parts.centre.spriteID = id.Sprite.RS3_MODAL_WINDOW_CONTENT_TILE
+            parts.centre:SetPos(TOOLTIP_FILL_INSET, TOOLTIP_FILL_INSET)
+            parts.centre:SetSize(-2 * TOOLTIP_FILL_INSET, -2 * TOOLTIP_FILL_INSET, 1, 1)
             parts.centre:MoveToBack()
+            for _, name in ipairs(TOOLTIP_BORDER_PARTS) do
+                parts[name]:MoveToBack()
+            end
             parts.notesStyleApplied = true
         end
     end

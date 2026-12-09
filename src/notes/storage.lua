@@ -103,6 +103,7 @@ function Storage.Load(rootKey)
     if not validManifest(stored) then return nil, READ_ERROR end
     local data = {version = 1, categories = copy(stored.categories), nextCategoryID = stored.nextCategoryID,
         trackingCategoriesReviewed = stored.trackingCategoriesReviewed,
+        defaultNotesDeleted = stored.defaultNotesDeleted,
         scheduledDefaultsAdded = stored.scheduledDefaultsAdded,
         scheduledCategoryOrdered = stored.scheduledCategoryOrdered,
         scheduledEventsAdded = stored.scheduledEventsAdded,
@@ -130,6 +131,7 @@ function Storage.Save(rootKey, data)
     if oldManifest and equal(previous.data, data) then return true end
     local manifest = {version = 2, categories = copy(data.categories), nextCategoryID = data.nextCategoryID,
         trackingCategoriesReviewed = data.trackingCategoriesReviewed,
+        defaultNotesDeleted = data.defaultNotesDeleted,
         scheduledDefaultsAdded = data.scheduledDefaultsAdded,
         scheduledCategoryOrdered = data.scheduledCategoryOrdered,
         scheduledEventsAdded = data.scheduledEventsAdded,

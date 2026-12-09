@@ -120,7 +120,7 @@ function Directory:DiscoverSprites()
         if ok and name then
             self.empty = 0
             local label = name:gsub("_", " "):lower()
-            addRecord(self, {name = name, label = label, spriteID = self.nextID - 1})
+            addRecord(self, {name = name, label = label})
         else
             self.empty = self.empty + 1
         end

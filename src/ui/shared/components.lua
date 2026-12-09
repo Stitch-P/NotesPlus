@@ -1,3 +1,5 @@
+local stripInlineSprites = require("src/core/safe_values").StripInlineSprites
+
 local Components = {}
 
 function Components.Options(options)
@@ -5,6 +7,32 @@ function Components.Options(options)
     for key, value in pairs(options or {}) do copy[key] = value end
     copy.categoryID = "auto"
     return copy
+end
+
+function Components.TextField(parent, options)
+    local fieldOptions = Components.Options(options)
+    fieldOptions.text = stripInlineSprites(fieldOptions.text)
+    local field = prettyui.TextField.new(parent, fieldOptions)
+    local getText, setText, onChange = field.GetText, field.SetText, field.onChange
+
+    function field:GetText()
+        return stripInlineSprites(getText(self))
+    end
+
+    function field:SetText(value, triggerCallback)
+        return setText(self, stripInlineSprites(tostring(value or "")), triggerCallback)
+    end
+
+    function field.onChange(control, reason, value)
+        local cleaned = stripInlineSprites(value)
+        if cleaned ~= value then
+            if getText(control) ~= value then return end
+            setText(control, cleaned, false)
+        end
+        if onChange then onChange(control, reason, cleaned) end
+    end
+
+    return field
 end
 
 local function inheritedPreflight(parent, host)

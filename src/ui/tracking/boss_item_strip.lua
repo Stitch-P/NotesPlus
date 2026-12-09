@@ -11,6 +11,9 @@ Strip.__index = Strip
 
 local SLOT_SIZE, GAP, HEIGHT = 40, 4, 44
 local TARGET_LABEL_HEIGHT = 36
+local QUANTITY_FONT = "MUSEO_SANS_13PT_REGULAR"
+local COLLECTION_QUANTITY_FONT = "MUSEO_SANS_11PT_REGULAR"
+local QUANTITY_PADDING = 2
 local MAX_VISIBLE = 32
 -- Lists that drop finished entries (Reaper crew) show a short page at a time and scroll for the rest.
 local PAGE_SIZE = 7
@@ -29,27 +32,40 @@ local function shorten(value, size, suffix)
 end
 
 local function quantityText(value)
-    if type(value) ~= "number" then return "?" end
-    if value >= 1000000000000000 then return shorten(value, 1000000000000000, "Q") end
-    if value >= 1000000000000 then return shorten(value, 1000000000000, "T") end
-    if value >= 1000000000 then return shorten(value, 1000000000, "B") end
-    if value >= 1000000 then return shorten(value, 1000000, "M") end
-    if value >= 1000 then return shorten(value, 1000, "K") end
+    if type(value) ~= "number" or value ~= value or math.abs(value + 0.0) == math.huge then return "?" end
+    local amount = math.abs(value + 0.0)
+    local sign = value < 0 and "-" or ""
+    if amount >= 1000000000000000 then return sign .. shorten(amount, 1000000000000000, "Q") end
+    if amount >= 1000000000000 then return sign .. shorten(amount, 1000000000000, "T") end
+    if amount >= 1000000000 then return sign .. shorten(amount, 1000000000, "B") end
+    if amount >= 1000000 then return sign .. shorten(amount, 1000000, "M") end
+    if amount >= 1000 then return sign .. shorten(amount, 1000, "K") end
     return tostring(math.floor(value))
 end
 
-local function quantityRatioText(current, target, width, xp)
-    local count, goal = quantityText(current), quantityText(target)
-    if xp then return count:lower() .. "/" .. goal:lower() end
+local function quantityRatioText(cache, tracking, progress, width, xp, fontName)
+    local count, goal = quantityText(progress.current), quantityText(tracking.target)
+    if xp then count, goal = count:lower(), goal:lower() end
     local ratio = count .. "/" .. goal
-    local success, measured = pcall(function()
-        return config.Font.MUSEO_SANS_13PT_REGULAR:GetStringWidth(ratio, false)
-    end)
-    if (success and measured or #ratio * 7) <= width then return ratio end
+    if cache.ratioText ~= ratio then
+        cache.ratioText = ratio
+        cache.ratioWidth = config.Font[fontName]:GetStringWidth(ratio, false) + QUANTITY_PADDING
+    end
+    if cache.ratioWidth <= width then return ratio end
     return count .. "<br>/" .. goal
 end
 
 local Timers = require("src/tracking/features/boss_timers")
+
+local function itemCaption(cache, tracking, progress, width, xp, fontName)
+    return (tracking.category == "Clues" or tracking.category == "Unlocks" and tracking.group == "Clues")
+        and tracking.ownedVar ~= nil and progress.owned and "Owned"
+        or tracking.ownedVar ~= nil and progress.ready and "Ready to<br>unlock"
+        or Timers.isVar(tracking.variable) and (Timers.format(progress.current, tracking.variable) .. "<br>/" .. Timers.format(tracking.target, tracking.variable))
+        or progress.locked and quantityText(tracking.target)
+        or quantityRatioText(cache, tracking, progress, width, xp, fontName)
+end
+
 
 local function hasQuantityTarget(tracking)
     if not tracking then return false end
@@ -104,17 +120,154 @@ local function iconRef(tracking)
     return ok and value or nil
 end
 
-function Strip.Measure(items)
-    local first = items and items[1]
-    local research = first and Tracking.CollectionFixedTarget(first.category, first.group) ~= nil
-    local targets = first and (first.category == "Invention" and not research or first.category == "Currencies"
-        or first.category == "Ports" and not (type(first.key) == "string" and first.key:match("^cheevo:"))
-        or first.category == "Skills" and first.skill ~= nil)
-    for _, item in ipairs(items or {}) do targets = targets or hasQuantityTarget(item) end
-    return targets and SLOT_SIZE + TARGET_LABEL_HEIGHT + 6 or HEIGHT
+local captionLayouts = setmetatable({}, {__mode = "k"})
+local quantitySample, quantityWidth, widestDigit
+
+local function widestFontDigit(font)
+    local widest, digitWidth = "0", 0
+    for digit = 0, 9 do
+        local glyph = tostring(digit)
+        local width = font:GetStringWidth(glyph, false)
+        if width > digitWidth then widest, digitWidth = glyph, width end
+    end
+    return widest
 end
 
-function Strip.new(parent, items, ownerContext)
+local function quantityCaptionSample(font)
+    if quantitySample then return quantitySample, quantityWidth end
+    widestDigit = widestFontDigit(font)
+    quantitySample, quantityWidth = "Ready to", font:GetStringWidth("Ready to", false) + QUANTITY_PADDING
+    local number = "/-" .. widestDigit:rep(4) .. "." .. widestDigit
+    for suffix in ("KMBTQkmbtq"):gmatch(".") do
+        local sample = number .. suffix
+        local width = font:GetStringWidth(sample, false) + QUANTITY_PADDING
+        if width > quantityWidth then quantitySample, quantityWidth = sample, width end
+    end
+    return quantitySample, quantityWidth
+end
+
+local function captionLayout(items)
+    local first = items and items[1]
+    if not first then return nil end
+    if captionLayouts[items] ~= nil then return captionLayouts[items] or nil end
+    local research = Tracking.CollectionFixedTarget(first.category, first.group) ~= nil
+    local targets = first.category == "Invention" and not research or first.category == "Currencies"
+        or first.category == "Ports" and not (type(first.key) == "string" and first.key:match("^cheevo:"))
+        or first.category == "Skills" and first.skill ~= nil
+    local xp = Tracking.IsSkillXP(first.category, first.group)
+    local collection = #items > 1
+    local entries = {}
+    for _, item in ipairs(items) do
+        if (not targets or collection) and hasQuantityTarget(item) then
+            targets = true
+            entries[item] = {}
+            if Timers.isVar(item.variable) then collection = false end
+        end
+    end
+    if not targets then captionLayouts[items] = false; return nil end
+    if collection then
+        local layout = {width = SLOT_SIZE, font = COLLECTION_QUANTITY_FONT, entries = entries, xp = xp}
+        captionLayouts[items] = layout
+        return layout
+    end
+
+    local font = config.Font[QUANTITY_FONT]
+    local sample, widest = quantityCaptionSample(font)
+    for _, item in ipairs(items) do
+        if Timers.isVar(item.variable) then
+            local time = ("/" .. Timers.format(math.maxinteger, item.variable)):gsub("%d", widestDigit)
+            local width = font:GetStringWidth(time, false) + QUANTITY_PADDING
+            if width > widest then sample, widest = time, width end
+        end
+    end
+    local layout = {width = math.max(xp and 96 or SLOT_SIZE, math.ceil(widest)), minimum = widest, sample = sample,
+        font = QUANTITY_FONT}
+    captionLayouts[items] = layout
+    return layout
+end
+
+function Strip.HasCollectionCaptions(items)
+    local caption = captionLayout(items)
+    return caption ~= nil and caption.entries ~= nil
+end
+
+local function stripLayout(width, count, maximum, caption)
+    local gap = math.min(GAP, math.max(1, math.floor(width / 20)))
+    local preferred = caption and caption.width or SLOT_SIZE
+    local natural = count * preferred + math.max(0, count - 1) * gap
+    local navigation = count > 1 and (count > maximum or natural > width) and width >= 24
+    local buttonWidth = math.min(16, math.max(6, math.floor(width / 5)))
+    local side = navigation and buttonWidth + gap or 0
+    local available = math.max(1, width - side * 2)
+    local cellWidth = caption and count == 1 and available or math.min(preferred, available)
+    local capacity = math.max(1, math.min(maximum, count, math.floor((available + gap) / (cellWidth + gap))))
+    local used = capacity * cellWidth + (capacity - 1) * gap
+    return {cellWidth = cellWidth, gap = gap, capacity = capacity, navigation = navigation, buttonWidth = buttonWidth,
+        left = side + math.max(0, math.floor((available - used) / 2))}
+end
+
+local function collectionCaption(entry, caption, item, progress, width)
+    if entry.width ~= width or entry.target ~= item.target or entry.current ~= progress.current or entry.owned ~= progress.owned
+        or entry.ready ~= progress.ready or entry.locked ~= progress.locked then
+        local content = itemCaption(entry, item, progress, width, caption.xp, caption.font)
+        if entry.text ~= content or entry.width ~= width then
+            local lines = 1
+            if content ~= entry.ratioText or entry.ratioWidth > width then
+                local font = config.Font[caption.font]
+                local _, wrapped = font:GetStringHeightAndLineCount(content, width, font.baseline, false, false, false)
+                lines = math.max(1, wrapped)
+            end
+            entry.text, entry.lines, entry.width = content, lines, width
+        end
+        entry.target = item.target
+        entry.current, entry.owned, entry.ready, entry.locked = progress.current, progress.owned, progress.ready, progress.locked
+    end
+    return entry
+end
+
+local function captionHeight(caption, width, itemProgress)
+    local font = config.Font[caption.font]
+    local baseline = font.baseline
+    local glyphHeight = (font.maxAscent or baseline) + (font.maxDescent or 0)
+    if caption.entries then
+        if not width then return glyphHeight + QUANTITY_PADDING end
+        if itemProgress and caption.measuredProgress == itemProgress and caption.measuredWidth == width then
+            return caption.measuredHeight
+        end
+        local lines = 1
+        for item, entry in pairs(caption.entries) do
+            local progress = itemProgress and itemProgress[item] or read(item)
+            lines = math.max(lines, collectionCaption(entry, caption, item, progress, width).lines)
+        end
+        local height = (lines - 1) * baseline + glyphHeight + QUANTITY_PADDING
+        caption.measuredProgress, caption.measuredWidth, caption.measuredHeight = itemProgress, width, height
+        return height
+    end
+    if caption.measuredHeight and caption.measuredWidth == width then return caption.measuredHeight end
+    local lines = 2
+    if width and width < caption.minimum then
+        local _, wrapped = font:GetStringHeightAndLineCount(caption.sample, math.max(1, width - QUANTITY_PADDING),
+            baseline, false, true, false)
+        lines = 2 * wrapped
+    end
+    local height = math.max(TARGET_LABEL_HEIGHT, (lines - 1) * baseline + glyphHeight + QUANTITY_PADDING)
+    caption.measuredWidth, caption.measuredHeight = width, height
+    return height
+end
+
+local function reservedCaptionHeight(caption, items, maximum, width, itemProgress)
+    local layout = width and stripLayout(width, #items, maximum, caption)
+    return captionHeight(caption, layout and layout.cellWidth, itemProgress)
+end
+
+function Strip.Measure(items, width, itemProgress)
+    local caption = captionLayout(items)
+    if not caption then return HEIGHT end
+    local maximum = items[1].hideComplete and PAGE_SIZE or MAX_VISIBLE
+    return SLOT_SIZE + reservedCaptionHeight(caption, items, maximum, width, itemProgress) + 6
+end
+
+function Strip.new(parent, items, ownerContext, itemProgress)
     local first = items and items[1]
     local research = first and Tracking.CollectionFixedTarget(first.category, first.group) ~= nil
     local slayer = first and first.category == "Slayer"
@@ -124,8 +277,6 @@ function Strip.new(parent, items, ownerContext)
     local ports = first and first.category == "Ports" and not (type(first.key) == "string" and first.key:match("^cheevo:"))
     local skills = first and first.category == "Skills" and first.skill ~= nil
     local quantities = components or currencies or ports or skills
-    local targets = quantities
-    for _, item in ipairs(items or {}) do targets = targets or hasQuantityTarget(item) end
     local hideDone = first and first.hideComplete == true
     -- Unlocks that come one after another (Livid Farm spells) are shown in that order.
     if first and Tracking.OrderedTier(first) then
@@ -134,6 +285,7 @@ function Strip.new(parent, items, ownerContext)
         table.sort(sorted, function(a, b) return (Tracking.OrderedTier(a) or 0) < (Tracking.OrderedTier(b) or 0) end)
         items = sorted
     end
+    local caption = captionLayout(items)
     local self = setmetatable({items = items or {}, list = items or {}, hideDone = hideDone,
         maxVisible = hideDone and PAGE_SIZE or MAX_VISIBLE, slots = {}, first = 1, active = false,
         height = Strip.Measure(items), components = components,
@@ -144,7 +296,7 @@ function Strip.new(parent, items, ownerContext)
             or first and type(first.key) == "string" and first.key:match("^cheevo:") and {unavailable = "Achievement status is not available yet.", done = "Completed", notDone = "Not completed yet"}
             or first and first.category == "Training" and {unavailable = "Floor status is not available yet.", done = "Completed", notDone = "Not completed yet"}
             or {unavailable = "Unlock status is not available yet.", done = "Unlocked", notDone = "Not unlocked yet"},
-        quantities = quantities, targets = targets}, Strip)
+        quantities = quantities, targets = caption ~= nil, caption = caption, itemProgress = itemProgress}, Strip)
     self.root = Components.Host(parent)
     self.root.hidden = true
     self.root.clickthrough = true
@@ -167,7 +319,6 @@ function Strip.new(parent, items, ownerContext)
         if not self.destroyed then self.pendingDirection = 1 end
     end, Components.Options({width = 16, height = 24}))
     self.previousButton.root.hidden, self.nextButton.root.hidden = true, true
-    self:SetBounds(0, 0, 1)
     return self
 end
 
@@ -291,8 +442,9 @@ local function createCell(self, container)
     cell.fill.fill, cell.fill.clickthrough = true, true
     cell.fill.rgba = 0x55FF55FF
     if self.targets then
-        cell.quantityLabel = prettyui.Text.new(container, Components.Options({text = "", font = id.Font.MUSEO_SANS_13PT_REGULAR,
-            colour = 0xFFFFFFFF, shadowed = true, maxLines = self.xp and 1 or 2}))
+        cell.quantityLabel = prettyui.Text.new(container, Components.Options({text = "", font = id.Font[self.caption.font],
+            colour = 0xFFFFFFFF, shadowed = true, maxLines = 0,
+            alignVertical = self.caption.entries and ui.AlignMode.TOPLEFT or ui.AlignMode.CENTRE}))
         cell.quantityLabel.clickthrough = true
         cell.quantityLabel.alignHorizontal = ui.AlignMode.CENTRE
     end
@@ -351,19 +503,16 @@ function Strip:_layoutCell(cell, index)
         end
     end
     if cell.tile then place(cell.tile, 0, math.floor((size - 20) / 2), size, 20) end
+    local statusY = y + size + 2
     if cell.quantityLabel then
-        place(cell.quantityLabel, cellX, y + size + 2, self.cellWidth, TARGET_LABEL_HEIGHT)
-        if cell.progress then
-            local text = (cell.tracking.category == "Clues" or cell.tracking.category == "Unlocks" and cell.tracking.group == "Clues")
-                and cell.tracking.ownedVar ~= nil and cell.progress.owned and "Owned"
-                or cell.tracking.ownedVar ~= nil and cell.progress.ready and "Ready to<br>unlock"
-                or Timers.isVar(cell.tracking.variable) and (Timers.format(cell.progress.current, cell.tracking.variable) .. "<br>/" .. Timers.format(cell.tracking.target, cell.tracking.variable))
-                or cell.progress.locked and quantityText(cell.tracking.target)
-                or quantityRatioText(cell.progress.current, cell.tracking.target, self.cellWidth, self.xp)
+        place(cell.quantityLabel, cellX, statusY + 4, self.cellWidth, self.captionHeight)
+        if cell.progress and not cell.quantityLabel.hidden then
+            local entry = self.caption.entries and self.caption.entries[cell.tracking]
+            local text = entry and collectionCaption(entry, self.caption, cell.tracking, cell.progress, self.cellWidth).text
+                or itemCaption(cell, cell.tracking, cell.progress, self.cellWidth, self.xp, self.caption.font)
             if cell.quantityLabel.content ~= text then cell.quantityLabel.content = text end
         end
     end
-    local statusY = y + size + (self.targets and TARGET_LABEL_HEIGHT + 4 or 2)
     place(cell.status, x, statusY, size, 2)
     local fraction = cell.progress and not cell.progress.complete and cell.progress.fraction or 0
     local width = math.floor(size * math.min(1, math.max(0, fraction)))
@@ -377,7 +526,10 @@ function Strip:_refreshCell(cell, index)
     cell.tracking, cell.itemIndex = tracking, itemIndex
     cell.control.root.hidden, cell.status.hidden = tracking == nil, tracking == nil
     if not tracking then cell.fill.hidden = true end
-    if cell.quantityLabel then cell.quantityLabel.hidden = not hasQuantityTarget(tracking) end
+    if cell.quantityLabel then
+        if self.caption.entries then cell.quantityLabel.hidden = self.caption.entries[tracking] == nil
+        else cell.quantityLabel.hidden = not hasQuantityTarget(tracking) end
+    end
     if not tracking then return end
     local ref = iconRef(tracking)
     -- Daemonheim floors: the number is written on the tile.
@@ -402,7 +554,7 @@ function Strip:_refreshCell(cell, index)
             end
         end
     end
-    local progress = read(tracking)
+    local progress = self.itemProgress and self.itemProgress[tracking] or read(tracking)
     cell.progress = progress
     local complete = progress.complete == true
     -- Bright when done (or on lists that drop finished entries), faded otherwise and always faded while locked.
@@ -422,20 +574,27 @@ end
 function Strip:_filter()
     local shown = {}
     for _, item in ipairs(self.items) do
-        if not (read(item).complete == true) then shown[#shown + 1] = item end
+        local progress = self.itemProgress and self.itemProgress[item] or read(item)
+        if not (progress.complete == true) then shown[#shown + 1] = item end
     end
     local changed = #shown ~= #self.list
     self.list = shown
     return changed
 end
 
-function Strip:Refresh(layoutOnly)
+function Strip:Refresh(layoutOnly, itemProgress)
+    if itemProgress then self.itemProgress = itemProgress end
     if self.destroyed or self.active == false or not self.capacity then return end
     if not layoutOnly and self.hideDone and self:_filter() then
         local width = self.width
         self.width = nil
         self:SetBounds(self.root.x, self.root.y, width, true)
         return
+    end
+    if self.caption and self.caption.entries and not layoutOnly then
+        self.captionHeight = reservedCaptionHeight(self.caption, self.items, self.maxVisible, self.width, self.itemProgress)
+        self.height = SLOT_SIZE + self.captionHeight + 6
+        if self.root.height ~= self.height then self.root:SetSize(self.width, self.height) end
     end
     for index = 1, math.min(#self.list, self.capacity) do
         local cell = self.slots[index] or self:_newCell()
@@ -473,30 +632,23 @@ function Strip:SetBounds(x, y, width, refresh)
     if self.width == width then return end
     self:HideTooltip()
     self.width = width
-    if self.root.width ~= width or self.root.height ~= self.height then self.root:SetSize(width, self.height) end
     if self.hideDone and not self.filtered then self.filtered = true; self:_filter() end
     local count = #self.list
-    local cellWidth = self.xp and 96 or SLOT_SIZE
-    local natural = count * cellWidth + math.max(0, count - 1) * GAP
-    self.overflow = count > self.maxVisible or natural > width
-    local navigation = self.overflow and width >= 24
-    local buttonWidth = math.min(16, math.max(6, math.floor(width / 5)))
-    local gap = math.min(GAP, math.max(1, math.floor(width / 20)))
-    local side = navigation and buttonWidth + gap or 0
-    local available = math.max(1, width - side * 2)
-    self.cellWidth = math.min(cellWidth, available)
+    local layout = stripLayout(width, count, self.maxVisible, self.caption)
+    if self.caption then
+        self.captionHeight = reservedCaptionHeight(self.caption, self.items, self.maxVisible, width, self.itemProgress)
+        self.height = SLOT_SIZE + self.captionHeight + 6
+    end
+    if self.root.width ~= width or self.root.height ~= self.height then self.root:SetSize(width, self.height) end
+    self.cellWidth = layout.cellWidth
     self.slotSize = math.min(SLOT_SIZE, self.cellWidth)
-    self.gap = gap
-    self.capacity = math.max(1, math.min(self.maxVisible, count,
-        math.floor((available + gap) / (self.cellWidth + gap))))
-    local used = self.capacity * self.cellWidth + (self.capacity - 1) * gap
-    self.slotLeft = side + math.max(0, math.floor((available - used) / 2))
+    self.gap, self.capacity, self.slotLeft = layout.gap, layout.capacity, layout.left
     self.first = math.max(1, math.min(self.first, math.max(1, count - self.capacity + 1)))
     self.previousButton.root:SetPos(0, 10)
-    self.previousButton.root:SetSize(buttonWidth, 24)
-    self.nextButton.root:SetPos(width - buttonWidth, 10)
-    self.nextButton.root:SetSize(buttonWidth, 24)
-    self.previousButton.root.hidden, self.nextButton.root.hidden = not navigation, not navigation
+    self.previousButton.root:SetSize(layout.buttonWidth, 24)
+    self.nextButton.root:SetPos(width - layout.buttonWidth, 10)
+    self.nextButton.root:SetSize(layout.buttonWidth, 24)
+    self.previousButton.root.hidden, self.nextButton.root.hidden = not layout.navigation, not layout.navigation
     self:Refresh(not refresh)
 end
 

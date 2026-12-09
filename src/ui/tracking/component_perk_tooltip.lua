@@ -1,5 +1,4 @@
 local Components = require("src/ui/shared/components")
-local PerkSprites = require("src/tracking/data/perk_sprites")
 
 local ComponentTooltip = {}
 local MAX_PERKS = 12
@@ -153,8 +152,9 @@ function ComponentTooltip.Set(tooltip, title, perks, options)
                 rowIndex = rowIndex + 1
                 local row = state.rows[rowIndex]
                 if row then
-                    local symbol = PerkSprites[name] or "INVENTION_ICON_PERK_RANK_0"
-                    local icon = native(id.Sprite, symbol) or native(id.Sprite, "INVENTION_ICON_PERK_RANK_0")
+                    -- The perk's own sprite from INVENT_PERK_TABLE, else the plain rank icon.
+                    local icon = type(perks.sprites) == "table" and perks.sprites[name]
+                        or native(id.Sprite, "INVENTION_ICON_PERK_RANK_0")
                     row.icon:SetPos(20, y + 1)
                     row.icon.hidden = icon == nil
                     if icon then row.icon.spriteID = icon end

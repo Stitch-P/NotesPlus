@@ -89,8 +89,12 @@ end
 -- Every database row that belongs to a table, by table config name (e.g. "INVENT_MATERIAL_TABLE"). The API has no
 -- "list the rows of a table" call, so the row ids are walked once and grouped by the table each row reports; the result
 -- is kept for the rest of the session. Returns a list of { id =, name =, row = } in id order.
+-- Only the id and name are kept: `row` (and an achievement's `achievement`) is looked up again each time it is read, so
+-- the session doesn't hold on to tens of thousands of game objects (they made stopping the plugin slow).
 local MAX_ROW_ID, MAX_ROW_GAP = 200000, 1500
 local scanned
+local LazyRow = { __index = function(entry, key) if key == "row" then return lookup("DBRow", entry.id) end end }
+local LazyAchievement = { __index = function(entry, key) if key == "achievement" then return lookup("Achievement", entry.id) end end }
 
 local function scanRows()
     local byTable, misses = {}, 0
@@ -104,7 +108,7 @@ local function scanRows()
             if type(tableName) == "string" then
                 local list = byTable[tableName:upper()]
                 if not list then list = {}; byTable[tableName:upper()] = list end
-                list[#list + 1] = { id = index, name = safe(function() return row.configName end), row = row }
+                list[#list + 1] = setmetatable({ id = index, name = safe(function() return row.configName end) }, LazyRow)
             end
         else
             misses = misses + 1
@@ -132,7 +136,7 @@ function ConfigReader.AchievementList()
         local achievement = lookup("Achievement", index)
         if achievement then
             misses = 0
-            list[#list + 1] = { id = index, name = safe(function() return achievement.configName end), achievement = achievement }
+            list[#list + 1] = setmetatable({ id = index, name = safe(function() return achievement.configName end) }, LazyAchievement)
         else
             misses = misses + 1
             if misses > (#list == 0 and 3000 or 1500) then break end

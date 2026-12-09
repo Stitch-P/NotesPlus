@@ -23,11 +23,11 @@ local ORDER = { "insane-reaper", "final-boss", "insane-final-boss", "quest-cape"
     "jack-of-blades", "jack-of-all-blades", "jack-of-trades", "jack-of-all-trades", "master-of-all" }
 -- need: how many of the listed achievements the title asks for (all of them when left out).
 local GOALS = {
-    ["jack-of-blades"] = { sprite = 30108, achievement = "CHEEVO_COMBAT_SKILLPETS_TITLE_1", need = 3, noun = "pets", hint = "Collect 3 combat skilling pets." },
-    ["jack-of-all-blades"] = { sprite = 30108, achievement = "CHEEVO_COMBAT_SKILLPETS_TITLE_2", noun = "pets", hint = "Collect all combat skilling pets." },
-    ["jack-of-trades"] = { group = "Skilling", sprite = 30108, achievement = "CHEEVO_NONCOMBAT_SKILLPETS_TITLE_1", need = 5, noun = "pets", hint = "Collect 5 non-combat skilling pets." },
-    ["jack-of-all-trades"] = { group = "Skilling", sprite = 30108, achievement = "CHEEVO_NONCOMBAT_SKILLPETS_TITLE_2", noun = "pets", hint = "Collect all non-combat skilling pets." },
-    ["master-of-all"] = { group = "Skilling", sprite = 30108, achievement = "CHEEVO_INSANE_SKILLPETS_TITLE", noun = "pets", hint = "Collect all skilling pets." },
+    ["jack-of-blades"] = { sprite = id.Sprite.ACHIEVEMENT_ICON_DEFAULT, achievement = "CHEEVO_COMBAT_SKILLPETS_TITLE_1", need = 3, noun = "pets", hint = "Collect 3 combat skilling pets." },
+    ["jack-of-all-blades"] = { sprite = id.Sprite.ACHIEVEMENT_ICON_DEFAULT, achievement = "CHEEVO_COMBAT_SKILLPETS_TITLE_2", noun = "pets", hint = "Collect all combat skilling pets." },
+    ["jack-of-trades"] = { group = "Skilling", sprite = id.Sprite.ACHIEVEMENT_ICON_DEFAULT, achievement = "CHEEVO_NONCOMBAT_SKILLPETS_TITLE_1", need = 5, noun = "pets", hint = "Collect 5 non-combat skilling pets." },
+    ["jack-of-all-trades"] = { group = "Skilling", sprite = id.Sprite.ACHIEVEMENT_ICON_DEFAULT, achievement = "CHEEVO_NONCOMBAT_SKILLPETS_TITLE_2", noun = "pets", hint = "Collect all non-combat skilling pets." },
+    ["master-of-all"] = { group = "Skilling", sprite = id.Sprite.ACHIEVEMENT_ICON_DEFAULT, achievement = "CHEEVO_INSANE_SKILLPETS_TITLE", noun = "pets", hint = "Collect all skilling pets." },
     ["insane-reaper"] = { achievement = "ITEMLOG_BOSSES_COMPLETE", hint = "Finish every boss collection log." },
     ["final-boss"] = { achievement = "CHEEVO_PVM_FINAL_BOSS", hint = "Finish every achievement listed." },
     ["insane-final-boss"] = { achievement = "CHEEVO_PVM_INSANE_FINAL_BOSS", hint = "Finish every achievement listed." },
@@ -36,10 +36,10 @@ local GOALS = {
     ["completionist-cape"] = { group = "Completionist", obj = "SKILLCAPE_COMPLETIONIST", achievement = "CHEEVO_COMP_CAPE_META", hint = "Finish every achievement listed." },
     ["trimmed-completionist-cape"] = { group = "Completionist", obj = "SKILLCAPE_COMPLETIONIST_INSANE", achievement = "CHEEVO_TRIM_CAPE_META", hint = "Finish every achievement listed." },
     ["master-completionist-cape"] = { group = "Completionist", obj = "SKILLCAPE_COMPLETIONIST", achievement = "CHEEVO_120_ALL_COMP_CAPE_META", hint = "Finish both achievements listed." },
-    ["max-cape"] = { group = "Completionist", label = "Master Max Cape", obj = "SKILLCAPE_120_ALL", objIds = { 53863 }, achievement = "CHEEVO_120_ALL_CAPE", hint = "Finish every requirement listed." },
-    ["friends-with-max"] = { group = "Completionist", label = "Max Cape", obj = "SKILLCAPE_MAX", objIds = { 20747 }, achievement = "CHEEVO_FRIENDS_WITH_MAX", hint = "Finish every requirement listed." },
-    ["pof-manor"] = { group = "Breeding logs", sprite = 30108, label = "Manor Farm breeding log", achievement = "CHEEVO_POF_BREED_ALL", hint = "Breed every animal in the Manor Farm log." },
-    ["pof-anachronia"] = { group = "Breeding logs", sprite = 30108, label = "Anachronia breeding log", achievement = "CHEEVO_POF_BREED_ALL_DINO", hint = "Breed every animal in the Ranch Out of Time log." },
+    ["max-cape"] = { group = "Completionist", label = "Master Max Cape", obj = "SKILLCAPE_120_ALL", objIds = { id.Obj.SKILLCAPE_120_ALL }, achievement = "CHEEVO_120_ALL_CAPE", hint = "Finish every requirement listed." },
+    ["friends-with-max"] = { group = "Completionist", label = "Max Cape", obj = "SKILLCAPE_MAX", objIds = { id.Obj.POH_DUMMY_SKILLCAPE_MAX }, achievement = "CHEEVO_FRIENDS_WITH_MAX", hint = "Finish every requirement listed." },
+    ["pof-manor"] = { group = "Breeding logs", sprite = id.Sprite.ACHIEVEMENT_ICON_DEFAULT, label = "Manor Farm breeding log", achievement = "CHEEVO_POF_BREED_ALL", hint = "Breed every animal in the Manor Farm log." },
+    ["pof-anachronia"] = { group = "Breeding logs", sprite = id.Sprite.ACHIEVEMENT_ICON_DEFAULT, label = "Anachronia breeding log", achievement = "CHEEVO_POF_BREED_ALL_DINO", hint = "Breed every animal in the Ranch Out of Time log." },
     ["master-trimmed-completionist-cape"] = { group = "Completionist", obj = "SKILLCAPE_COMPLETIONIST_INSANE", achievement = "CHEEVO_120_ALL_TRIM_COMP_CAPE_META", hint = "Finish both achievements listed." },
 }
 
@@ -48,7 +48,7 @@ local FARM_LOGS = {
     { achievement = "CHEEVO_POF_BREED_ALL", name = "Manor Farm" },
     { achievement = "CHEEVO_POF_BREED_ALL_DINO", name = "Anachronia" },
 }
-local FARM_SPRITE = 30108
+local FARM_SPRITE = id.Sprite.ACHIEVEMENT_ICON_DEFAULT
 local dynamic, dynamicOrder
 
 local function farmGoals()

@@ -1,3 +1,5 @@
+local stripInlineSprites = require("src/core/safe_values").StripInlineSprites
+
 local WordWrap = {}
 
 local function format(value, font, width, measure)
@@ -56,9 +58,9 @@ function WordWrap.Bind(field, initialValue)
     local getText, setText, onChange = field.GetText, field.SetText, field.onChange
     local previous, breaks = getText(field), {}
     local font, width
-    local pending = initialValue
+    local pending = stripInlineSprites(initialValue)
     local editing = false
-    local logicalText = initialValue or previous
+    local logicalText = pending or previous
     local source, cachedFont, current, prior
     field.displayRevision = 0
 
@@ -94,11 +96,11 @@ function WordWrap.Bind(field, initialValue)
 
     function field:GetText()
         if pending ~= nil then return pending end
-        return (WordWrap.Read(previous, breaks, getText(self)))
+        return stripInlineSprites((WordWrap.Read(previous, breaks, getText(self))))
     end
 
     function field:DisplayText(nextFont, nextWidth)
-        if editing then return getText(self) end
+        if editing then return stripInlineSprites(getText(self)) end
         return (formatted(self:GetText(), nextFont, nextWidth))
     end
 
@@ -113,7 +115,7 @@ function WordWrap.Bind(field, initialValue)
     end
 
     function field:SetText(value, triggerCallback)
-        local content = tostring(value or "")
+        local content = stripInlineSprites(tostring(value or ""))
         pending, editing = nil, false
         logicalText = content
         self.displayRevision = self.displayRevision + 1
@@ -127,6 +129,12 @@ function WordWrap.Bind(field, initialValue)
 
     function field.onChange(self, reason, value)
         local content, shiftedBreaks = WordWrap.Read(previous, breaks, value)
+        local cleaned = stripInlineSprites(content)
+        if cleaned ~= content then
+            if getText(self) ~= value then return end
+            value, content, shiftedBreaks = cleaned, cleaned, {}
+            setText(self, value, false)
+        end
         previous, breaks = value, shiftedBreaks
         local wasEditing = editing
         if reason == ui.InputFieldActionResult.CONTENT_CHANGE then

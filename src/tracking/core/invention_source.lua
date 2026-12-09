@@ -1,33 +1,30 @@
--- Invention materials and device blueprints, refreshed from the game's own database rows
--- (INVENT_MATERIAL_TABLE and INVENT_BLUEPRINT_TABLE). The baked lists in data/invention.lua stay the base: the game's
--- names, descriptions and sprites replace them, and anything the game has added since appears as a new entry.
+-- Invention materials, perks and research blueprints, read from the game's own tables. Nothing here is kept in the plugin.
+--
+--   INVENT_MATERIAL_TABLE:  2 name, 3 flavour text, 4 what produces it, 5/6 sprite (whichever column is typed SPRITE),
+--                           8 rarity (1 junk, 2 parts, 3+ components, 5 ancient components),
+--                           11 / 12 / 13 weapon / armour / tool perks as { perk, base, roll } triples.
+--                           The material's count lives in the variable named after its row (INVENT_MATERIAL_<NAME>).
+--   INVENT_PERK_TABLE:      1 perk number (what the material triples point at), 2 name, 3 sprite.
+--   INVENT_BLUEPRINT_TABLE: 1 blueprint number, 2 name, 4 description, 6 sprite, 8 the kind of research.
+--                           Unlocked when bit (number % 32) of INVENT_BLUEPRINT_UNLOCKED_<number // 32> is set.
 
 local ConfigReader = require("src/tracking/core/config_reader")
 
 local InventionSource = {}
 
--- Material row columns: 2 name, 3 flavour text, 4 what produces it, 5 or 6 sprite (worked out below).
--- Blueprint row columns: 1 blueprint number, 2 name, 4 description, 6 sprite, 10 the group it is listed under.
-local MATERIAL_NAME, MATERIAL_FLAVOUR, MATERIAL_SOURCES = 2, 3, 4
-local BLUEPRINT_INDEX, BLUEPRINT_NAME, BLUEPRINT_DETAILS, BLUEPRINT_SPRITE, BLUEPRINT_GROUP = 1, 2, 4, 6, 10
+local MATERIAL_NAME, MATERIAL_FLAVOUR, MATERIAL_SOURCES, MATERIAL_RARITY = 2, 3, 4, 8
+local MATERIAL_SPRITE_COLUMNS = { 5, 6 }
+local MATERIAL_PERKS = { weapon = 11, armour = 12, tool = 13 }
+local RARITY_PARTS_MAX, RARITY_ANCIENT = 2, 5
+local PERK_INDEX, PERK_NAME, PERK_SPRITE = 1, 2, 3
+local BLUEPRINT_INDEX, BLUEPRINT_NAME, BLUEPRINT_DETAILS, BLUEPRINT_SPRITE, BLUEPRINT_KIND = 1, 2, 4, 6, 8
+
+-- The game's kinds of research (blueprint column 8), in the order the groups are listed.
+local RESEARCH_KINDS = { [1] = "Components", [2] = "Devices", [3] = "Machines", [0] = "Upgrades" }
+local RESEARCH_GROUPS = { "Devices", "Machines", "Upgrades", "Components" }
 
 local function text(value)
     return type(value) == "string" and value ~= "" and value or nil
-end
-
-local function copyList(list)
-    local copy = {}
-    for index, item in ipairs(list) do
-        local entry = {}
-        for key, value in pairs(item) do entry[key] = value end
-        copy[index] = entry
-    end
-    return copy
-end
-
-local function spriteId(name)
-    local ok, value = pcall(function() return id.Sprite[name] end)
-    return ok and type(value) == "number" and value or nil
 end
 
 local function resolvable(varName)
@@ -37,117 +34,102 @@ local function resolvable(varName)
     return found and entry ~= nil
 end
 
--- Which of columns 5 and 6 holds the material's sprite: whichever agrees with the sprites we already know by name.
-local function spriteColumn(rows, baked)
-    local score = { [5] = 0, [6] = 0 }
-    local byVar = {}
-    for _, entry in ipairs(rows) do byVar[entry.name and entry.name:upper()] = entry end
-    for _, list in ipairs({ baked.COMPONENTS, baked.PARTS }) do
-        for _, item in ipairs(list) do
-            local entry, sprite = byVar[item[2]], type(item[3]) == "string" and spriteId(item[3]) or nil
-            if entry and sprite then
-                for column = 5, 6 do
-                    if ConfigReader.Value(entry.row, column) == sprite then score[column] = score[column] + 1 end
-                end
-            end
+-- The first value of whichever of these columns is typed SPRITE.
+local function spriteIn(row, columns)
+    local wanted = ConfigReader.Field(ValueType, "SPRITE")
+    if wanted == nil then return nil end
+    for _, index in ipairs(columns) do
+        local column = ConfigReader.Column(row, index)
+        if column and column.count > 0 and column.types[1] == wanted and type(column.values[1]) == "number"
+            and column.values[1] > 0 then
+            return column.values[1]
         end
     end
-    return score[6] > score[5] and 6 or 5
 end
 
-local function refreshMaterials(rows, baked, report)
-    local column = spriteColumn(rows, baked)
-    report.spriteColumn = column
-    local components, parts = copyList(baked.COMPONENTS), copyList(baked.PARTS)
-    local seen = {}
-    for _, list in ipairs({ components, parts }) do
-        for _, item in ipairs(list) do seen[item[2]] = item end
+-- Perk number -> { name =, sprite = }.
+local function perkTable()
+    local perks = {}
+    for _, entry in ipairs(ConfigReader.TableRows("INVENT_PERK_TABLE")) do
+        local index, name = ConfigReader.Value(entry.row, PERK_INDEX), text(ConfigReader.Value(entry.row, PERK_NAME))
+        if type(index) == "number" and name then perks[index] = { name = name, sprite = spriteIn(entry.row, { PERK_SPRITE }) } end
     end
-    for _, entry in ipairs(rows) do
+    return perks
+end
+
+-- { weapon = { names }, armour = ..., tool = ..., ancient = bool, sprites = { name -> sprite id } } for one material row.
+local function materialPerks(row, perks, ancient)
+    local result, sprites = { ancient = ancient or nil }, {}
+    for slot, index in pairs(MATERIAL_PERKS) do
+        local column = ConfigReader.Column(row, index)
+        local values = column and column.values or {}
+        local names, seen = {}, {}
+        for position = 1, #values, 3 do
+            local perk = perks[values[position]]
+            if perk and not seen[perk.name] then
+                seen[perk.name] = true
+                names[#names + 1] = perk.name
+                sprites[perk.name] = perk.sprite
+            end
+        end
+        if #names > 0 then
+            table.sort(names)
+            result[slot] = names
+        end
+    end
+    result.sprites = sprites
+    return result
+end
+
+local function loadMaterials(perks)
+    local components, parts, perksByMaterial = {}, {}, {}
+    for _, entry in ipairs(ConfigReader.TableRows("INVENT_MATERIAL_TABLE")) do
         local varName = entry.name and entry.name:upper()
-        if varName then
-            local name = text(ConfigReader.Value(entry.row, MATERIAL_NAME))
-            local flavour = text(ConfigReader.Value(entry.row, MATERIAL_FLAVOUR))
-            local sources = text(ConfigReader.Value(entry.row, MATERIAL_SOURCES))
-            local item = seen[varName]
-            if item then
-                item[1] = name or item[1]
-                item[4] = flavour or item[4]
-                item[5] = sources or item[5]
-            elseif name and resolvable(varName) then
-                local sprite = ConfigReader.Value(entry.row, column)
-                local added = { name, varName, type(sprite) == "number" and sprite > 0 and ("#" .. sprite) or nil, flavour or "", sources }
-                local list = name:lower():find("parts$") and parts or components
-                list[#list + 1] = added
-                seen[varName] = added
-                report.newMaterials[#report.newMaterials + 1] = name
-            end
+        local name = text(ConfigReader.Value(entry.row, MATERIAL_NAME))
+        if varName and name and resolvable(varName) then
+            local rarity = ConfigReader.Value(entry.row, MATERIAL_RARITY)
+            local sprite = spriteIn(entry.row, MATERIAL_SPRITE_COLUMNS)
+            local item = { name, varName, sprite and ("#" .. sprite) or nil, text(ConfigReader.Value(entry.row, MATERIAL_FLAVOUR)) or "",
+                text(ConfigReader.Value(entry.row, MATERIAL_SOURCES)) }
+            local list = type(rarity) == "number" and rarity <= RARITY_PARTS_MAX and parts or components
+            list[#list + 1] = item
+            perksByMaterial[varName] = materialPerks(entry.row, perks, rarity == RARITY_ANCIENT)
         end
     end
-    return components, parts
+    local byName = function(a, b) return a[1]:lower() < b[1]:lower() end
+    table.sort(components, byName)
+    table.sort(parts, byName)
+    return components, parts, perksByMaterial
 end
 
-local function refreshBlueprints(rows, baked, report)
-    local devices, byIndex, votes = {}, {}, {}
-    for group, list in pairs(baked.DEVICES) do
-        devices[group] = copyList(list)
-        for _, item in ipairs(devices[group]) do byIndex[item[2]] = { item = item, group = group } end
-    end
-    local live = {}
-    for _, entry in ipairs(rows) do
-        local index = ConfigReader.Value(entry.row, BLUEPRINT_INDEX)
-        if type(index) == "number" then
-            live[#live + 1] = { index = index, entry = entry, groupKey = ConfigReader.Value(entry.row, BLUEPRINT_GROUP) }
-        end
-    end
-    -- Learn which value of the group column means which group from the blueprints we already file.
-    for _, item in ipairs(live) do
-        local known = byIndex[item.index]
-        if known and item.groupKey ~= nil then
-            votes[item.groupKey] = votes[item.groupKey] or {}
-            votes[item.groupKey][known.group] = (votes[item.groupKey][known.group] or 0) + 1
-        end
-    end
-    local groupOf = {}
-    for key, counts in pairs(votes) do
-        local best, bestCount
-        for group, count in pairs(counts) do
-            if not bestCount or count > bestCount then best, bestCount = group, count end
-        end
-        groupOf[key] = best
-    end
-    for _, item in ipairs(live) do
-        local row = item.entry.row
-        local name = text(ConfigReader.Value(row, BLUEPRINT_NAME))
-        local details = text(ConfigReader.Value(row, BLUEPRINT_DETAILS))
-        local sprite = ConfigReader.Value(row, BLUEPRINT_SPRITE)
-        local known = byIndex[item.index]
-        if known then
-            known.item[1] = name or known.item[1]
-            known.item[3] = type(sprite) == "number" and sprite > 0 and sprite or known.item[3]
-            known.item[4] = details or known.item[4]
-        else
-            local group = groupOf[item.groupKey]
-            if name and group and type(sprite) == "number" and sprite > 0 and details then
-                devices[group] = devices[group] or {}
-                devices[group][#devices[group] + 1] = { name, item.index, sprite, details }
-                report.newBlueprints[#report.newBlueprints + 1] = name
-            end
+local function loadBlueprints()
+    local devices = {}
+    for _, entry in ipairs(ConfigReader.TableRows("INVENT_BLUEPRINT_TABLE")) do
+        local row = entry.row
+        local index, name = ConfigReader.Value(row, BLUEPRINT_INDEX), text(ConfigReader.Value(row, BLUEPRINT_NAME))
+        local group = RESEARCH_KINDS[ConfigReader.Value(row, BLUEPRINT_KIND)]
+        if type(index) == "number" and name and group then
+            devices[group] = devices[group] or {}
+            local list = devices[group]
+            list[#list + 1] = { name, index, spriteIn(row, { BLUEPRINT_SPRITE }), text(ConfigReader.Value(row, BLUEPRINT_DETAILS)) or "" }
         end
     end
     return devices
 end
 
--- { COMPONENTS, PARTS, DEVICES, RESEARCH_GROUPS, report } or nil.
-function InventionSource.Load(baked)
+-- { COMPONENTS, PARTS, DEVICES, RESEARCH_GROUPS, PERKS } or nil while the game's tables can't be read.
+--   COMPONENTS / PARTS: { name, variable, sprite ("#id"), flavour, sources }
+--   DEVICES[group]:     { name, blueprint number, sprite id, description }
+--   PERKS[variable]:    { weapon = { names }, armour = ..., tool = ..., ancient = bool, sprites = { name -> sprite id } }
+function InventionSource.Load()
     if not ConfigReader.Available() then return nil end
-    local materials = ConfigReader.TableRows("INVENT_MATERIAL_TABLE")
-    local blueprints = ConfigReader.TableRows("INVENT_BLUEPRINT_TABLE")
-    if #materials < 10 or #blueprints < 20 then return nil end
-    local report = { newMaterials = {}, newBlueprints = {}, materials = #materials, blueprints = #blueprints }
-    local components, parts = refreshMaterials(materials, baked, report)
-    local devices = refreshBlueprints(blueprints, baked, report)
-    return { COMPONENTS = components, PARTS = parts, DEVICES = devices, RESEARCH_GROUPS = baked.RESEARCH_GROUPS, report = report }
+    local perks = perkTable()
+    if next(perks) == nil then return nil end
+    local components, parts, perksByMaterial = loadMaterials(perks)
+    local devices = loadBlueprints()
+    if #components == 0 or next(devices) == nil then return nil end
+    return { COMPONENTS = components, PARTS = parts, DEVICES = devices, RESEARCH_GROUPS = RESEARCH_GROUPS,
+        PERKS = perksByMaterial }
 end
 
 return InventionSource

@@ -9,10 +9,14 @@ function Overlay.Clamp(parent, x, y, width, height)
         clamp(y, 0, math.max(0, parent.height - height))
 end
 
-function Overlay.Mouse(parent)
-    local mouse = Mouse.GetPosition()
+function Overlay.Mouse(parent, mouse)
+    mouse = mouse or Mouse.GetPosition()
+    if not mouse then return end
+    local interfaceScale = game and game.options and game.options.InterfaceScale
+    local percent = interfaceScale and tonumber(interfaceScale.setting)
+    local scale = percent and percent > 0 and percent / 100 or 1
     local origin = parent.xyGlobal
-    return mouse.x - origin.x, mouse.y - origin.y
+    return mouse.x / scale - origin.x, mouse.y / scale - origin.y
 end
 
 function Overlay.Mount(parent, settings, onClose, onResize, onMove)

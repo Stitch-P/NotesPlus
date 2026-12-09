@@ -8,6 +8,8 @@ local CategoryDrag = require("src/ui/categories/category_drag")
 
 local Sidebar = {}
 Sidebar.__index = Sidebar
+Sidebar.RESTORE_TOOLTIP = "Restore missing default categories and Scheduled notes. Keeps existing notes and settings."
+    .. "<br>Right-click to delete default notes."
 
 local ROW_HEIGHT = 32
 local GROUP_GAP = 6
@@ -117,7 +119,8 @@ function Sidebar.new(parent, data, selectedID, callbacks, options)
     self.editButton = prettyui.SimpleButton.new(self.root, Sprites.SpriteID("RS3_MENU_ICON_NOTES_NORMAL") or "...", function()
         if not self.destroyed and type(self.selectedID) == "number" and self.selectedID > 0
             and self.callbacks.edit then self.callbacks.edit(self.selectedID) end
-    end, Components.Options({width = 26, height = 24, tooltip = "Edit or delete category"}))
+    end, Components.Options({width = 28, height = 28, tooltip = "Edit or delete category"}))
+    WindowStyle.SizeToolbarIcon(self.editButton, 22)
     if self.editButton.contentType ~= "number" then pcall(function() self.editButton.content.font = FONT end) end
     WindowStyle.ApplyTooltip(self.editButton.tooltip)
     self.scroll = prettyui.SimpleView.new(self.root, Components.Options({x = 0, y = 36,
@@ -136,8 +139,7 @@ function Sidebar.new(parent, data, selectedID, callbacks, options)
     self.resetButton = prettyui.SimpleButton.new(self.root,
         Sprites.SpriteID("RS3_ICON_LOBBY_REFRESH_0") or "R", function()
             if not self.destroyed and self.callbacks.reset then self.callbacks.reset() end
-        end, Components.Options({width = 28, height = 28,
-            tooltip = "Restore missing default categories and Scheduled notes. Keeps existing notes and settings."}))
+        end, Components.Options({width = 28, height = 28, tooltip = Sidebar.RESTORE_TOOLTIP}))
     WindowStyle.ApplyTooltip(self.resetButton.tooltip)
     local counts = {}
     for _, note in ipairs(data.notes or {}) do
@@ -240,18 +242,20 @@ end
 
 function Sidebar:LayoutInput()
     if self.destroyed or not self.hit then return end
+    local x, y, width, height
     if self.drag and self.drag.moved then
-        self.hit:SetPos(0, 0)
-        self.hit:SetSize(self.overlayParent.width, self.overlayParent.height)
+        x, y = origin(self.overlayParent, self.root)
+        width, height = self.overlayParent.width, self.overlayParent.height
     else
-        local x, y = origin(self.scroll.root, self.overlayParent)
-        self.hit:SetPos(x, y)
-        self.hit:SetSize(self.scroll.contentWidth, self.scroll.root.height)
+        x, y = origin(self.scroll.root, self.root)
+        width, height = self.scroll.contentWidth, self.scroll.root.height
     end
+    if self.hit.x ~= x or self.hit.y ~= y then self.hit:SetPos(x, y) end
+    if self.hit.width ~= width or self.hit.height ~= height then self.hit:SetSize(width, height) end
 end
 
 function Sidebar:MountInput()
-    self.hit = Components.New(ui.Layer, self.overlayParent)
+    self.hit = Components.New(ui.Layer, self.root)
     self.hit.clickthrough = false
     self.inputOwner = self.inputOwner or self.scroll.ownerWindow
     if self.inputOwner then
@@ -390,9 +394,10 @@ function Sidebar:Resize(width, height)
     if self.root.width == width and self.root.height == height then return end
     if self.drag then self.drag:Destroy(); self.drag = nil end
     self.root:SetSize(width, height)
+    local editX = math.max(0, width - self.editButton.root.width - 10)
     self.heading:SetPos(4, 0)
-    self.heading:SetSize(math.max(1, width - 38), 28)
-    self.editButton.root:SetPos(math.max(0, width - 36), 2)
+    self.heading:SetSize(math.max(1, editX - 8), 28)
+    self.editButton.root:SetPos(editX, 0)
     self.divider:SetPos(width - 1, 0)
     self.divider:SetSize(1, height)
     self.headerLine:SetPos(0, 32)

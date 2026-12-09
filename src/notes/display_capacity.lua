@@ -1,8 +1,11 @@
 local Tracking = require("src/tracking/model")
+local Settings = require("src/core/settings")
+local MIN_FOOTER_HEIGHT = 40
 local Capacity = {
     LIMIT = 4096, SAFE_PERCENT = 95, MANAGED_LIMIT = 234 * 235,
-    MAX_VIEWPORT_HEIGHT = 1000 - 40 - 44 - 70, OVERSCAN_BANDS = 1,
-    CARD_BASE_COMPONENTS = 11, CARD_HOSTS = 8, MAX_SUBTASKS = 5,
+    MIN_FOOTER_HEIGHT = MIN_FOOTER_HEIGHT,
+    MAX_VIEWPORT_HEIGHT = 1000 - 40 - 44 - MIN_FOOTER_HEIGHT, OVERSCAN_BANDS = 1,
+    CARD_BASE_COMPONENTS = 10, CARD_HOSTS = 8, MAX_SUBTASKS = 5,
     DRAG_CARDS = 1, DRAG_COMPONENTS = 3
 }
 Capacity.BUDGET = math.floor(Capacity.LIMIT * Capacity.SAFE_PERCENT / 100)
@@ -28,18 +31,22 @@ for size = 10, 24 do
             or math.min(MAX_CONTENT_WIDTH, math.ceil((count + 1) * (minimum + 12) - 12) - 1)
         largestWidth = math.max(largestWidth, math.floor((lastWidth - (count - 1) * 12) / count))
     end
-    geometry[size] = {columns = columns, width = largestWidth}
+    local fonts = {}
+    for _, family in ipairs(Settings.OPTIONS.noteFont) do
+        local name, effectiveSize = Settings.NoteFont({noteFont = family, fontSize = size})
+        if effectiveSize == size then fonts[#fonts + 1] = name end
+    end
+    geometry[size] = {columns = columns, width = largestWidth, fonts = fonts}
 end
 
 local function positive(value, fallback)
     return type(value) == "number" and value == value and value > 0 and value < math.huge and value or fallback
 end
 
-function Capacity.PoolLimit(viewportHeight, columns, showProgressBars, fontBaseline)
+function Capacity.PoolLimit(viewportHeight, columns, fontBaseline)
     columns = math.max(1, math.min(4, math.floor(positive(columns, 1))))
     local height = math.max(0, positive(viewportHeight, 0))
-    local minimum = columns == 1 and 32 or showProgressBars == false and 60 or 100
-    minimum = math.max(minimum, positive(fontBaseline, 1) + 14)
+    local minimum = math.max(32, positive(fontBaseline, 1) + 14) + (columns > 1 and 12 or 0)
     -- Partly visible end bands and the overscan bands still own card controls.
     return columns * (math.ceil(height / minimum) + 1 + Capacity.OVERSCAN_BANDS * 2)
 end
@@ -48,23 +55,20 @@ function Capacity.TextLineLimit(viewportHeight, fontBaseline)
     return math.ceil(math.max(0, positive(viewportHeight, 0)) / positive(fontBaseline, 1)) + 2
 end
 
-local function fontAt(size)
-    local ok, font = pcall(function() return config.Font["NOTOSANS_" .. size] end)
-    return ok and font or nil
-end
-
-local function fontBaseline(font)
-    local ok, baseline = pcall(function() return font.baseline end)
-    return ok and type(baseline) == "number" and baseline > 0 and baseline or nil
+local function fontBaseline(name)
+    local ok, baseline = pcall(function() return config.Font[name].baseline end)
+    return ok and positive(baseline) or nil
 end
 
 local function fontContext()
-    local context = {fonts = {}, baselines = {}}
+    local context = {baselines = {}}
     local signature = {}
     for size = 10, 24 do
-        local font = fontAt(size)
-        context.fonts[size] = font
-        context.baselines[size] = font and (fontBaseline(font) or true) or false
+        local smallest = math.huge
+        for _, name in ipairs(geometry[size].fonts) do
+            smallest = math.min(smallest, fontBaseline(name) or math.huge)
+        end
+        context.baselines[size] = positive(smallest, 1)
         signature[#signature + 1] = tostring(context.baselines[size])
     end
     context.signature = table.concat(signature, ":")
@@ -205,7 +209,7 @@ local function activeStripCost(strips, context)
     local greatest = 0
     for size = 10, 24 do
         local metrics = geometry[size]
-        local baseline = type(context.baselines[size]) == "number" and context.baselines[size] or 1
+        local baseline = context.baselines[size]
         if metrics.baseline ~= baseline then
             metrics.baseline, metrics.heights = baseline, {}
             for columns = 1, metrics.columns do
@@ -260,12 +264,14 @@ function Capacity.Profile(data, settings)
     local managed = type(prettyui) == "table" and type(prettyui.NewComponent) == "function"
     local height = MAX_VIEWPORT_HEIGHT
     if settings and positive(settings.notesHeight) then
-        height = math.max(1, math.min(height, settings.notesHeight - 40 - 44 - 70))
+        height = math.max(1, math.min(height, settings.notesHeight - 40 - 44 - MIN_FOOTER_HEIGHT))
     end
     local firstSize, lastSize = 10, 24
+    local selectedBaseline
     if settings then
-        firstSize = math.max(10, math.min(24, math.floor(positive(settings.fontSize, 14))))
-        lastSize = firstSize
+        local name, size = Settings.NoteFont(settings)
+        firstSize, lastSize = size, size
+        selectedBaseline = fontBaseline(name) or 1
     end
     local best, bestRatio
     local peak = {category0 = 0, managed = 0, singleCard = 0, activeCards = 0, textLabels = 0}
@@ -277,10 +283,9 @@ function Capacity.Profile(data, settings)
             local content = math.max(MIN_CONTENT_WIDTH, width - 32 - 18 - (width - 32 >= 480 and 192 or 0))
             maxColumns = math.max(1, math.min(4, math.floor((content + 12) / (240 * size / 14 + 12))))
         end
-        local baseline = type(context.baselines[size]) == "number" and context.baselines[size] or 1
+        local baseline = selectedBaseline or context.baselines[size]
         for columns = 1, maxColumns do
-            local cards = math.min(#notes, Capacity.PoolLimit(height, columns,
-                settings and settings.showProgressBars ~= false or false, baseline) + Capacity.DRAG_CARDS)
+            local cards = math.min(#notes, Capacity.PoolLimit(height, columns, baseline) + Capacity.DRAG_CARDS)
             local text = math.min(totalText, Capacity.TextLineLimit(height, baseline) * columns + cards * 2)
             local optional = prefix[cards] or 0
             local drag = #notes > 0 and Capacity.DRAG_COMPONENTS or 0

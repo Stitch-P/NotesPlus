@@ -36,9 +36,13 @@ local SETTING_TOOLTIPS = {
     showOnLogin = "Open your notes when the plugin starts.",
     notesHotkey = "Press one or two keys to bind. Press to open or close your notes.",
     notesOpacity = "Adjust the notes window opacity.",
+    noteFont = "Choose a note font. P11_FULL and P12_FULL use fixed sizes.",
     fontSize = "Set the note text from 10 to 24 pixels.",
     showSubject = "Show or hide all note subjects and task steps. Individual arrows can change them afterward.",
     showProgressBars = "Show progress bars on tracked notes.",
+    progressBarStyle = "Click to cycle through progress styles on note cards.",
+    showBin = "Show the bin button on each note. You can also delete notes from the right-click menu.",
+    showDisplayCapacity = "Show how much of the game's interface capacity your notes use.",
     compactNotes = "Shows each tracked note as a title and one line of progress. Hover a note for everything else: steps, requirements and details."
 }
 
@@ -97,16 +101,10 @@ local function addButton(parent, text, x, y, width, height, onPress)
     if owner ~= nil then owner.prettyComponents[#owner.prettyComponents + 1] = button end
     return button
 end
-local function componentText(component)
-    return component.content
-end
-local function setComponentText(component, value)
-    component.content = tostring(value or "")
-end
 local function addInput(parent, value, x, y, width, height)
-    local field = prettyui.TextField.new(parent, Components.Options({
+    local field = Components.TextField(parent, {
         text = tostring(value or ""), x = x, y = y, width = width, height = height
-    }))
+    })
     local input = field.root
     input.scrollbar.visible = false
     input.scrollbar.size = 0
@@ -127,11 +125,12 @@ local function groupedInteger(value)
 end
 local function addNumberInput(parent, value, x, y, width, height)
     local input = addInput(parent, groupedInteger(value), x, y, width, height)
+    local read, write = input.get, input.set
     function input.get()
-        return componentText(input.component):gsub("[,%.]", ""):match("%-?%d+") or ""
+        return read():gsub("[,%.]", ""):match("%-?%d+") or ""
     end
     function input.set(nextValue)
-        setComponentText(input.component, groupedInteger(nextValue))
+        write(groupedInteger(nextValue))
     end
     return input
 end
@@ -565,7 +564,7 @@ function Menu.Mount(parent, settings, callbacks, embedded)
             addRowTooltip(SETTING_TOOLTIPS[key])
             y = y + ROW_HEIGHT
         end
-        local function choiceRow(key, label, options, rebuild)
+        local function choiceRow(key, label, options, onChange)
             addText(contentParent, label, columnLeft, y + 4, CONTROL_OFFSET - 10, 22, LABEL_COLOR)
             controls[key] = addCycle(
                 contentParent,
@@ -575,7 +574,7 @@ function Menu.Mount(parent, settings, callbacks, embedded)
                 y,
                 CONTROL_WIDTH,
                 24,
-                function() commit(rebuild == true) end
+                onChange
             )
             addRowTooltip(SETTING_TOOLTIPS[key])
             y = y + ROW_HEIGHT
@@ -685,7 +684,7 @@ function Menu.Mount(parent, settings, callbacks, embedded)
 
         if activePage == "General" and section("menu", "Menu") then
             boolRow("enabled", "Enabled")
-            choiceRow("menuLayout", "Menu layout", Settings.OPTIONS.menuLayout, true)
+            choiceRow("menuLayout", "Menu layout", Settings.OPTIONS.menuLayout, function() commit(true) end)
         end
 
         if activePage == "General" then setColumn(2) end
@@ -699,9 +698,30 @@ function Menu.Mount(parent, settings, callbacks, embedded)
         end
         if activePage == "Display" and section("window", "Notes Window") then
             opacityRow()
+            local fixedSizeLabel
+            local function updateFontSize()
+                local fixedSize = Settings.FixedNoteFontSize(controls.noteFont.get())
+                controls.fontSize.component.hidden = fixedSize ~= nil
+                fixedSizeLabel.hidden = fixedSize == nil
+                if fixedSize then fixedSizeLabel.content = fixedSize .. " (fixed)" end
+            end
+            choiceRow("noteFont", "Font", Settings.OPTIONS.noteFont, function()
+                updateFontSize()
+                commit(false)
+            end)
+            fixedSizeLabel = addText(contentParent, "", columnControlX, y + 4, CONTROL_WIDTH, 22, MUTED_COLOR)
             numberRow("fontSize", "Font size")
+            local setFont = controls.noteFont.set
+            function controls.noteFont.set(value)
+                setFont(value)
+                updateFontSize()
+            end
+            updateFontSize()
             boolRow("showSubject", "Show subject")
             boolRow("showProgressBars", "Show progress bars")
+            choiceRow("progressBarStyle", "Progress bar style", Settings.OPTIONS.progressBarStyle, function() commit(false) end)
+            boolRow("showBin", "Show bin")
+            boolRow("showDisplayCapacity", "Show display capacity")
             boolRow("compactNotes", "Compact notes")
             actionRow("Completion popup", "Set position", "Choose where note completion popups appear.", function()
                 commit(false)
@@ -741,7 +761,7 @@ function Menu.Mount(parent, settings, callbacks, embedded)
             local author = addText(panel, "Notes-Plus | Created by Pavy and Shauny", LEFT, 0, authorWidth, 20, MUTED_COLOR)
             author.alignHorizontal = ui.AlignMode.TOPLEFT
             author.clickthrough = true
-            local version = addText(panel, "Version 1.0", frameWidth - RIGHT - 100, 0, 100, 20, 0xFFFFFF)
+            local version = addText(panel, "Version 1.1", frameWidth - RIGHT - 100, 0, 100, 20, 0xFFFFFF)
             version.alignHorizontal = ui.AlignMode.BOTTOMRIGHT
             version.clickthrough = true
 
@@ -808,7 +828,9 @@ function Menu.Abandon(menu)
             cleanup(function() slider:Destroy() end)
         end
         Detached.Tooltips(page)
+        if page.scroll then cleanup(function() Detached.Control(page.scroll) end) end
     end
+    if menu.chrome then cleanup(function() Detached.Window(menu.chrome) end) end
     menu.component, menu.chrome, menu.syncPosition = nil, nil, nil
     menu.pages, menu.page, menu.tabs, menu.panel, menu.fitPage = {}, nil, nil, nil, nil
     menu.destroySurface, menu.render, menu.refreshBounds, menu.pageApplyPending = nil, nil, nil, nil

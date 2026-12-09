@@ -48,7 +48,7 @@ local STYLE_OF = { "Magic", "Magic", "Magic", "Magic", "Melee", "Melee", "Melee"
 -- The exact weakness shown as text; the combat style only picks the icon.
 local WEAKNESS_NAME = { "Air spells", "Water spells", "Earth spells", "Fire spells", "Stab", "Slash", "Crush", "Arrows", "Bolts",
     "Thrown", [11] = "Magic", [21] = "Necromancy" }
-local STYLE_ICON_FALLBACK = { Magic = 202, Melee = 197, Ranged = 200 }
+local STYLE_ICON_FALLBACK = { Magic = id.Sprite.STATICONS_5, Melee = id.Sprite.STATICONS_0, Ranged = id.Sprite.STATICONS_3 }
 local STYLE_INDEX = { Magic = 1, Melee = 2, Ranged = 3 }
 
 local function styleSprite(style)

@@ -3,6 +3,7 @@ local Settings = require("src/core/settings")
 local WindowStyle = require("src/ui/window/window_style")
 local Overlay = require("src/ui/window/overlay")
 local Detached = require("src/ui/shared/detached_ui")
+local stripInlineSprites = require("src/core/safe_values").StripInlineSprites
 
 local View = {}
 
@@ -50,10 +51,7 @@ function View.Label(parent, text, x, y, width, height, color, font)
     return component
 end
 
-function View.NoteFont(settings)
-    local size = Settings.ClampInt(settings.fontSize, 10, 24, 14)
-    return "NOTOSANS_" .. size, size
-end
+View.NoteFont = Settings.NoteFont
 
 function View.EditorFrame(parent, width)
     local root = Components.New(ui.Layer, parent)
@@ -105,10 +103,10 @@ function View:Button(text, x, y, width, action)
 end
 
 function View:Field(text, x, y, width, height, maxLength, onChange)
-    local field = self:TrackField(prettyui.TextField.new(self.surface, Components.Options({x = x, y = y, width = width, height = height,
+    local field = self:TrackField(Components.TextField(self.surface, {x = x, y = y, width = width, height = height,
         text = text, maxLength = maxLength, onChange = function(control, _, value)
             if onChange then onChange(control, value) end
-        end})))
+        end}))
     WindowStyle.ApplyInput(field.root)
     field.root.text.maxLines = height > 30 and 0 or 1
     field.root.scrollbar.visible, field.root.scrollbar.size = false, 0
@@ -120,7 +118,7 @@ local ALERT_COLOUR = 0xFF3333FF
 -- alert: show the message in red so it catches the eye (the next plain status goes back to the label's own colour).
 function View:Status(text, alert)
     if not self.status then return end
-    self.status.content = text or ""
+    self.status.content = stripInlineSprites(text or "")
     local status = self.status
     if self.statusBaseFor ~= status then
         local ok, colour = pcall(function() return status.rgba end)

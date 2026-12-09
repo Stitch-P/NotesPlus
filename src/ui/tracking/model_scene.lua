@@ -1,10 +1,14 @@
+local Components = require("src/ui/shared/components")
 local ModelPreview = require("src/ui/tracking/model_preview")
 
 local ModelScene = {}
 ModelScene.__index = ModelScene
 
 function ModelScene.new(parent)
-    return setmetatable({parent = parent, members = {}, ready = false, hidden = true}, ModelScene)
+    local ok, viewport = pcall(Components.New, ui.Layer, parent, {x = 0, y = 0})
+    if not ok or not viewport then return nil end
+    viewport.clickthrough = true
+    return setmetatable({viewport = viewport, members = {}, ready = false, hidden = true}, ModelScene)
 end
 
 function ModelScene:Apply(reference)
@@ -31,7 +35,7 @@ function ModelScene:Apply(reference)
     for index, value in ipairs(references) do
         local member, message = self.members[index]
         if not member then
-            member, message = ModelPreview.new(self.parent)
+            member, message = ModelPreview.new(self.viewport)
             if member then self.members[index] = member end
         end
         local ok
@@ -63,9 +67,15 @@ function ModelScene:Measure(width)
     return columns * cellSize, math.ceil(#self.members / columns) * rowHeight, columns, cellSize, rowHeight
 end
 
-function ModelScene:SetBounds(x, y, width)
-    if self.destroyed or not self.ready then return end
-    local _, _, columns, cellSize, rowHeight = self:Measure(width)
+function ModelScene:SetBounds(x, y, width, bottomPadding)
+    if self.destroyed or not self.ready then return 0 end
+    local _, height, columns, cellSize, rowHeight = self:Measure(width)
+    height = math.ceil(height + bottomPadding)
+    local viewportWidth, viewportHeight = x + width, y + height
+    if self.viewport.width ~= viewportWidth or self.viewport.height ~= viewportHeight then
+        self.viewport:SetSize(viewportWidth, viewportHeight)
+        self.viewport:SetScrollSize(viewportWidth, viewportHeight)
+    end
     self.x, self.y = x, y
     for index, member in ipairs(self.members) do
         local column, row = (index - 1) % columns, math.floor((index - 1) / columns)
@@ -81,6 +91,7 @@ function ModelScene:SetBounds(x, y, width)
         member.clipBottom = math.min(member.model.y + member.model.height, member.blockY + rowHeight)
     end
     self:UpdateVisibility()
+    return height
 end
 
 function ModelScene:UpdateVisibility()
@@ -113,7 +124,8 @@ function ModelScene:Destroy(detached)
     if self.destroyed then return end
     self.destroyed = true
     for _, member in ipairs(self.members) do member:Destroy(detached) end
-    self.members, self.parent, self.ready = {}, nil, false
+    if not detached then self.viewport:Destroy() end
+    self.members, self.viewport, self.ready = {}, nil, false
 end
 
 return ModelScene

@@ -8,7 +8,13 @@ local EVENT = "notes_plus_chat"
 local MAX_PENDING = 200
 
 local pending = {}
-local banked = {}   -- "... was sent straight to your bank" messages: { text = lower-case, count = n }
+local banked = {}
+local PERK_DESTINATIONS = {
+    ["bank"] = "bank",
+    ["material storage"] = "material",
+    ["archaeology material storage"] = "material",
+    ["metal bank"] = "metal",
+}
 
 -- "You transport to your bank: 1 x Raw trout." -> { { name = "raw trout", count = 1 } }
 function PorterChat.Parse(text)
@@ -30,6 +36,20 @@ end
 function PorterChat.ParseBanked(text)
     if type(text) ~= "string" then return nil end
     text = text:gsub("<[^>]*>", ""):lower()
+    local place, body = text:match("^your imp[ %-]souled perk transports your items to your ([^:]+):%s*(.+)$")
+    if not place then
+        local perk
+        perk, place, body = text:match("^your (.-) has doubled the following item and sent it to your ([^:]+):%s*(.+)$")
+        if perk ~= "fortune perk" and perk ~= "boon of crondis" then place = nil end
+    end
+    local destination = PERK_DESTINATIONS[place]
+    if destination then
+        local quantity, name = body:match("^(%d[%d,]*)%s*x%s+(.+)$")
+        name = (name or body):gsub("%.?%s*$", "")
+        local count = quantity and tonumber((quantity:gsub(",", ""))) or 1
+        if name ~= "" and count > 0 then return { name = name, count = count, destination = destination } end
+        return nil
+    end
     if not (text:find("sent straight to your bank", 1, true) or text:find("sent to your bank", 1, true)
         or text:find("to your material storage", 1, true)) then return nil end
     local digits = (text:match("(%d[%d,]*)%s*x%s") or ""):gsub(",", "")
@@ -41,14 +61,23 @@ end
 function PorterChat.BankedCount(list, name)
     if not list or type(name) ~= "string" or name == "" then return 0 end
     local needle, total = name:lower(), 0
+    local deliveries
     for _, entry in ipairs(list) do
-        local start, finish = entry.text:find(needle, 1, true)
-        if start then
-            local before, after = entry.text:sub(start - 1, start - 1), entry.text:sub(finish + 1, finish + 1)
-            if not before:match("[%w]") and not after:match("[%w]") then total = total + entry.count end
+        if entry.destination then
+            if entry.name == needle then
+                deliveries = deliveries or {}
+                local destination = entry.destination
+                deliveries[destination] = (deliveries[destination] or 0) + entry.count
+            end
+        else
+            local start, finish = entry.text:find(needle, 1, true)
+            if start then
+                local before, after = entry.text:sub(start - 1, start - 1), entry.text:sub(finish + 1, finish + 1)
+                if not before:match("[%w]") and not after:match("[%w]") then total = total + entry.count end
+            end
         end
     end
-    return total
+    return total, deliveries
 end
 
 -- The bank messages since the last call.
@@ -95,27 +124,20 @@ function PorterChat.Take()
 end
 
 -- An interesting find from a public test, if you typed a message that replicated the Porter one, it'd increment the note.
--- To fix this we need to ensure only the game's own messages count: the GENERAL channel (value 0, where "You catch a trout.")
--- And then SPAM (109, where the Porter's bank lines arrive) and then to be safe, ENGINE (4)
+-- To fix this we need to ensure only the game's own messages count.
 -- Where no player is named as the sender. Anything a player can type (public, private,
 -- friends, clan, group, quick chat...) is ignored.
-local GAME_CHANNELS = { GENERAL = 0, ENGINE = 4, SPAM = 109 }
 local SENDER_FIELDS = { "senderNameUnfiltered", "senderNameFiltered", "senderNameSimple" }
 
 function PorterChat.IsGameMessage(event)
-    if event == nil or event.chatType == nil then return false end
+    if event == nil or event.chatType == nil or ChatType == nil then return false end
     for _, field in ipairs(SENDER_FIELDS) do
         local okField, value = pcall(function() return event[field] end)
         if okField and type(value) == "string" and value ~= "" then return false end
     end
-    local kind = event.chatType
-    for name, number in pairs(GAME_CHANNELS) do
-        local okType, value = pcall(function() return ChatType[name] end)
-        if kind == number or okType and value ~= nil and kind == value then return true end
-        local okNumber, asNumber = pcall(tonumber, kind)
-        if okNumber and asNumber == number then return true end
-    end
-    return false
+    local ok, number = pcall(tonumber, event.chatType)
+    local kind = ok and number or event.chatType
+    return kind == ChatType.GENERAL or kind == ChatType.ENGINE or kind == ChatType.SPAM
 end
 
 function PorterChat.Start()

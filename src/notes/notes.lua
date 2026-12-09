@@ -9,6 +9,7 @@ local CollectionProgress = require("src/notes/collection_progress")
 local Storage = require("src/notes/storage")
 local Defaults = require("src/notes/defaults")
 local DisplayCapacity = require("src/notes/display_capacity")
+local stripInlineSprites = require("src/core/safe_values").StripInlineSprites
 local Notes = {}
 local owners = setmetatable({}, {__mode = "k"})
 
@@ -37,6 +38,12 @@ local function validText(text, maximum)
         and text:find("[%z\1-\8\11\12\14-\31\127]") == nil
 end
 
+local function cleanNoteText(value)
+    local text = stripInlineSprites(value)
+    if text ~= value and not text:find("%S") then return "" end
+    return text
+end
+
 local function validColor(color)
     return type(color) == "string" and color:match("^%x%x%x%x%x%x$") ~= nil
 end
@@ -46,6 +53,7 @@ local function validCategoryID(value)
 end
 
 local function categoryName(name)
+    name = stripInlineSprites(name)
     if type(name) ~= "string" or name:find("[%c]") then return nil, "Category names cannot contain control characters." end
     name = name:match("^%s*(.-)%s*$")
     if name == "" or #name > Notes.MAX_CATEGORY_NAME then return nil, "Enter a category up to 40 characters." end
@@ -223,6 +231,7 @@ function Notes.ResetCategories(data, restoreScheduled)
     if restoreScheduled then
         local ok, message = Defaults.Apply(staged, Notes, true)
         if not ok then return nil, message end
+        staged.defaultNotesDeleted = false
     end
     local ok, message = DisplayCapacity.Check(data, staged)
     if not ok then return nil, message end
@@ -249,10 +258,11 @@ local function readNote(saved)
     if type(saved) ~= "table" then return nil end
     local skill = saved.skill
     if type(skill) == "string" and not Sprites.Valid(skill) then skill = "" end
-    local note = {title = saved.title, text = saved.text, color = saved.color, skill = skill,
+    local note = {title = cleanNoteText(saved.title), text = cleanNoteText(saved.text), color = saved.color, skill = skill,
         subjectExpanded = saved.subjectExpanded, categoryID = saved.categoryID == nil and 0 or saved.categoryID,
         notifyChat = saved.notifyChat ~= nil and saved.notifyChat or false,
         notifyPopup = saved.notifyPopup ~= nil and saved.notifyPopup or false}
+    if type(saved.defaultPreset) == "boolean" then note.defaultPreset = saved.defaultPreset end
     if saved.tracking ~= nil and not isRetiredDailyChallenge(saved.tracking) then
         note.tracking = Tracking.Normalize(saved.tracking)
         if note.tracking == nil then return nil end
@@ -264,6 +274,10 @@ local function readNote(saved)
     if saved.actionBar ~= nil then
         note.actionBar = ActionBar.Normalize(saved.actionBar)
         if note.actionBar == nil then return nil end
+    end
+    if note.title == "" and note.text == "" and (saved.title ~= "" or saved.text ~= "")
+        and Gear.Count(note.gear) == 0 and ActionBar.Count(note.actionBar) == 0 then
+        note.title = "Untitled"
     end
     local signature
     if saved.completedTracking ~= nil then
@@ -308,6 +322,7 @@ local function copyData(stored)
         "Notes could not read the saved notes. The saved data has been kept.")
     local data = Notes.New()
     data.trackingCategoriesReviewed = stored.trackingCategoriesReviewed == true
+    data.defaultNotesDeleted = stored.defaultNotesDeleted == true or nil
     data.scheduledDefaultsAdded = stored.scheduledDefaultsAdded == true or nil
     data.scheduledCategoryOrdered = stored.scheduledCategoryOrdered == true or nil
     data.scheduledEventsAdded = stored.scheduledEventsAdded == true or nil
@@ -360,7 +375,7 @@ function Notes.Load(characterID)
                 or (tracking.category == "Bossing" or tracking.category == "Slayer") and (tracking.label == "Collection items" or tracking.label == "All items")
             if generic then
                 local previous = Tracking.Title(tracking.category, tracking.group, {savedTracking = tracking})
-                local title = Tracking.CollectionTitle(tracking.category, tracking.group, tracking.items)
+                local title = cleanNoteText(Tracking.CollectionTitle(tracking.category, tracking.group, tracking.items))
                 if validText(title, Notes.MAX_TITLE) then
                     if note.title == previous then note.title = title end
                     tracking.label = tracking.items[1].label
@@ -396,7 +411,7 @@ function Notes.Save(data)
 end
 
 function Notes.Put(data, index, text, color, title, skill, categoryID, tracking, gear, notifications, actionBar)
-    title, skill = title or "", skill or ""
+    title, text, skill = cleanNoteText(title or ""), cleanNoteText(text), skill or ""
     if title ~= "" and not validText(title, Notes.MAX_TITLE) then return nil, "Enter a title up to 120 characters." end
     if text ~= "" and not validText(text, Notes.MAX_TEXT) then return nil, "Enter a subject up to 4,000 characters." end
     if not validColor(color) then return nil, "Enter a six-digit hex color." end
@@ -414,7 +429,7 @@ function Notes.Put(data, index, text, color, title, skill, categoryID, tracking,
         return nil, "Choose valid completion notification settings."
     end
     local note = {title = title, text = text, color = color:upper(), skill = skill, categoryID = categoryID,
-        notifyChat = notifications.notifyChat == true, notifyPopup = notifications.notifyPopup == true}
+        notifyChat = notifications.notifyChat == true, notifyPopup = notifications.notifyPopup == true, defaultPreset = false}
     if index then note.subjectExpanded = data.notes[index].subjectExpanded end
     if tracking == nil and index then tracking = data.notes[index].tracking end
     if tracking ~= nil and tracking ~= false then
@@ -495,6 +510,11 @@ end
 local function decode(text)
     if text:gsub("%%%x%x", ""):find("%%") then return nil end
     return (text:gsub("%%(%x%x)", function(hex) return string.char(tonumber(hex, 16)) end))
+end
+
+local function decodeIdentifier(text)
+    local value = decode(text)
+    if stripInlineSprites(value) == value then return value end
 end
 
 local trackingStrings = {"category", "group", "key", "label", "variable", "skill", "ownedVar", "iconSprite"}
@@ -605,8 +625,9 @@ local function decodeTracking(text)
         elseif kind == "string" then
             if key == "category" then value = Registry.categoryName(value)
             elseif key == "group" then
-                if value:sub(1, 1) == "~" then value = decode(value:sub(2)) else value = Registry.groupName(value) end
-            else value = decode(value) end
+                if value:sub(1, 1) == "~" then value = decodeIdentifier(value:sub(2)) else value = Registry.groupName(value) end
+            elseif key == "label" then value = decode(value)
+            else value = decodeIdentifier(value) end
         elseif kind == "number" then
             value = tonumber(value)
         elseif kind == "boolean" then
@@ -626,11 +647,11 @@ local function decodeTracking(text)
                     or (noIcon ~= "" and noIcon ~= "0" and noIcon ~= "1") then
                     return nil, "The shared collection item is invalid."
                 end
-                variable, label, iconSprite, skill = decode(variable), decode(label), decode(iconSprite), decode(skill)
+                variable, label, iconSprite, skill = decodeIdentifier(variable), decode(label), decodeIdentifier(iconSprite), decodeIdentifier(skill)
                 if variable == nil or label == nil or iconSprite == nil or skill == nil then
                     return nil, "The shared collection item is invalid."
                 end
-                itemKey = itemKey == "" and variable or decode(itemKey)
+                itemKey = itemKey == "" and variable or decodeIdentifier(itemKey)
                 if itemKey == nil or itemKey == "" then return nil, "The shared collection item is invalid." end
                 items[#items + 1] = {variable = variable, key = itemKey, target = number,
                     label = label ~= "" and label or nil, iconObj = tonumber(iconObj),
@@ -643,7 +664,7 @@ local function decodeTracking(text)
         elseif kind == "list" then
             local names = {}
             for name in (value .. ","):gmatch("(.-),") do
-                name = decode(name)
+                name = decodeIdentifier(name)
                 if name == nil or name == "" or #names >= 20 then return nil, "The shared tracking is invalid." end
                 names[#names + 1] = name
             end
@@ -864,7 +885,7 @@ function Notes.Parse(text, trusted)
             categoryID, message = categoryFor(categoryName_)
             if categoryID == nil then return nil, message end
             local note = readNote({color = color, skill = skill, title = decode(title), text = decode(noteText),
-                categoryID = categoryID, tracking = tracking, gear = gear, actionBar = actionBar,
+                categoryID = categoryID, tracking = tracking, gear = gear, actionBar = actionBar, defaultPreset = false,
                 notifyChat = notifications:sub(1, 1) == "1", notifyPopup = notifications:sub(2, 2) == "1"})
             if not note then return nil, "The shared notes contain an invalid note." end
             -- Notes from outside may only track what Notes+ itself offers.

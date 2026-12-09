@@ -2,10 +2,12 @@ local Clock = require("src/tracking/core/game_clock")
 local Profiles = require("src/core/character_profiles")
 
 local Citadel = {}
+local MINUTES_PER_DAY = 1440
+local MINUTES_PER_WEEK = 7 * MINUTES_PER_DAY
 local definition = {key = "scheduled-citadel", group = "Weekly", kind = "scheduled", label = "Clan citadel",
     defaultTarget = 1, statusOnly = true, varName = "CLOCK_TIME_DATE_MINUTES", spriteName = "AIF_CLAN_INTERFACE_AND_PRIORITY_BUTTONS_1",
     description = "Shows your citadel's next build tick.",
-    hint = "Open your own citadel management to save its reset time automatically. Open it again after changing clans or a moved build tick."}
+    hint = "Open your own citadel management to save its reset time automatically. Later resets are estimated until you open it again."}
 
 local timerComponents = {
     id.Component.CLAN_STRONGHOLD_MAIN_MAP__BUILD_TIME_TEXT,
@@ -63,8 +65,8 @@ local function capture(minute)
     local hours = read("CLAN_STRONGHOLD_UPDATE_HOURS", 23)
     local minutes = read("CLAN_STRONGHOLD_UPDATE_MINUTES", 59)
     if days == nil or hours == nil or minutes == nil then return end
-    local remaining = days * 1440 + hours * 60 + minutes
-    if remaining <= 0 or remaining > 7 * 1440 then return end
+    local remaining = days * MINUTES_PER_DAY + hours * 60 + minutes
+    if remaining <= 0 or remaining > MINUTES_PER_WEEK then return end
     if not validMinute(minute + remaining) then return end
     local reading = tostring(days) .. ":" .. tostring(hours) .. ":" .. tostring(minutes)
     if reading ~= lastReading then deadline, lastReading = minute + remaining, reading end
@@ -85,25 +87,31 @@ function Citadel.Poll(elapsed)
 end
 
 local function timeLeft(minutes)
-    local days = math.floor(minutes / 1440)
-    local hours = math.floor(minutes % 1440 / 60)
+    local days = math.floor(minutes / MINUTES_PER_DAY)
+    local hours = math.floor(minutes % MINUTES_PER_DAY / 60)
     return tostring(days) .. "d " .. tostring(hours) .. "h " .. tostring(minutes % 60) .. "m"
 end
 
 function Citadel.progress()
     local key = load()
     local minute = Clock.Minutes()
+    if not validMinute(minute) then minute = nil end
     if key then capture(minute) end
     local text
     if not deadline then
         text = "Open your own citadel management to load its reset time."
-    elseif minute and minute >= deadline then
-        text = "Reset time reached\nOpen your own citadel management to refresh."
     else
-        local time = deadline % 1440
-        text = "Next reset: " .. Clock.DateText(deadline) .. " at "
+        local resetMinute = deadline
+        local label = minute and "Next reset" or "Saved reset"
+        if minute and minute >= deadline then
+            local weeks = math.floor((minute - deadline) / MINUTES_PER_WEEK) + 1
+            resetMinute = deadline + weeks * MINUTES_PER_WEEK
+            label = "Estimated reset"
+        end
+        local time = resetMinute % MINUTES_PER_DAY
+        text = label .. ": " .. Clock.DateText(resetMinute) .. " at "
             .. string.format("%02d:%02d UTC", math.floor(time / 60), time % 60)
-        text = text .. "\nTime left: " .. (minute and timeLeft(deadline - minute) or "waiting for the game clock")
+        text = text .. "\nTime left: " .. (minute and timeLeft(resetMinute - minute) or "waiting for the game clock")
     end
     return {current = nil, target = 1, fraction = 0, complete = false, owned = false, statusOnly = true, text = text}
 end

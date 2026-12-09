@@ -43,7 +43,7 @@ end
 local SHOPS = {
     {
         name = "Daemonheim", struct = "RAND_REWARDS_SHOP", currencyVar = "RAND_REWARD_TOKENS", currencyName = "tokens",
-        currencyObj = id.Obj.RAND_COINS,
+        currencyObj = id.Obj.INVENT_DUMMY_DG_TOKEN, headerSkill = "DUNGEONEERING",
         skip = { "RAND_REWARDS_SHOP_DUNGEONEERING_EXPERIENCE" },
         discounted = true,
         -- Used as is when the game's list can't be read. owned = the variable that says you have it.
@@ -79,30 +79,30 @@ local SHOPS = {
         -- The Livid Farm's Lunar spells: unlocked one after another (LUNARFM_SPELLS_UNLOCKED counts them) as produce points
         -- reach each spell's amount. Not a game shop list, so the spells are all written out here.
         -- anyTier: every spell not yet unlocked is offered, not only the next one.
-        name = "Livid Farm", currencyVar = "LUNARFM_PRODUCE_POINTS", currencyName = "produce points", currencyObj = 42290,
+        name = "Livid Farm", currencyVar = "LUNARFM_PRODUCE_POINTS", currencyName = "produce points", currencyObj = id.Obj.DSF_EXTRA_LIVIDFARM_POINTS,
         anyTier = true,
         base = {
-            { struct = "MAGIC_TELEPORT_SOUTH_FALADOR", name = "Teleport to South Falador", cost = 10000, sprite = 14444, owned = "LUNARFM_SPELLS_UNLOCKED>=1",
+            { struct = "MAGIC_TELEPORT_SOUTH_FALADOR", name = "Teleport to South Falador", cost = 10000, sprite = id.Sprite.AIF_MAGIC_LUNAR_ICONS_42, owned = "LUNARFM_SPELLS_UNLOCKED>=1",
                 description = "Unlocked from the Livid Farm at 10,000 produce points." },
-            { struct = "MAGIC_REPAIR_POUCH", name = "Repair Rune Pouch", cost = 20000, sprite = 14445, owned = "LUNARFM_SPELLS_UNLOCKED>=2",
+            { struct = "MAGIC_REPAIR_POUCH", name = "Repair Rune Pouch", cost = 20000, sprite = id.Sprite.AIF_MAGIC_LUNAR_ICONS_43, owned = "LUNARFM_SPELLS_UNLOCKED>=2",
                 description = "Unlocked from the Livid Farm at 20,000 produce points." },
-            { struct = "MAGIC_NORTH_ARDOUGNE", name = "Teleport to North Ardougne", cost = 35000, sprite = 14446, owned = "LUNARFM_SPELLS_UNLOCKED>=3",
+            { struct = "MAGIC_NORTH_ARDOUGNE", name = "Teleport to North Ardougne", cost = 35000, sprite = id.Sprite.AIF_MAGIC_LUNAR_ICONS_44, owned = "LUNARFM_SPELLS_UNLOCKED>=3",
                 description = "Unlocked from the Livid Farm at 35,000 produce points." },
-            { struct = "MAGIC_REMOTE_FARM", name = "Remote Farming", cost = 45000, sprite = 14447, owned = "LUNARFM_SPELLS_UNLOCKED>=4",
+            { struct = "MAGIC_REMOTE_FARM", name = "Remote Farming", cost = 45000, sprite = id.Sprite.AIF_MAGIC_LUNAR_ICONS_45, owned = "LUNARFM_SPELLS_UNLOCKED>=4",
                 description = "Unlocked from the Livid Farm at 45,000 produce points." },
-            { struct = "MAGIC_SPIRITUAL_HEALING", name = "Spiritualise Food", cost = 60000, sprite = 14449, owned = "LUNARFM_SPELLS_UNLOCKED>=5",
+            { struct = "MAGIC_SPIRITUAL_HEALING", name = "Spiritualise Food", cost = 60000, sprite = id.Sprite.AIF_MAGIC_LUNAR_ICONS_47, owned = "LUNARFM_SPELLS_UNLOCKED>=5",
                 description = "Unlocked from the Livid Farm at 60,000 produce points." },
-            { struct = "MAGIC_MAKE_LEATHER", name = "Make Leather", cost = 75000, sprite = 14448, owned = "LUNARFM_SPELLS_UNLOCKED>=6",
+            { struct = "MAGIC_MAKE_LEATHER", name = "Make Leather", cost = 75000, sprite = id.Sprite.AIF_MAGIC_LUNAR_ICONS_46, owned = "LUNARFM_SPELLS_UNLOCKED>=6",
                 description = "Unlocked from the Livid Farm at 75,000 produce points." },
-            { struct = "MAGIC_DISRUPTION_SHIELD", name = "Disruption Shield", cost = 90000, sprite = 14450, owned = "LUNARFM_SPELLS_UNLOCKED>=7",
+            { struct = "MAGIC_DISRUPTION_SHIELD", name = "Disruption Shield", cost = 90000, sprite = id.Sprite.AIF_MAGIC_LUNAR_ICONS_48, owned = "LUNARFM_SPELLS_UNLOCKED>=7",
                 description = "Unlocked from the Livid Farm at 90,000 produce points." },
-            { struct = "MAGIC_VENGEANCE_GROUP", name = "Vengeance Group", cost = 100000, sprite = 14451, owned = "LUNARFM_SPELLS_UNLOCKED>=8",
+            { struct = "MAGIC_VENGEANCE_GROUP", name = "Vengeance Group", cost = 100000, sprite = id.Sprite.AIF_MAGIC_LUNAR_ICONS_49, owned = "LUNARFM_SPELLS_UNLOCKED>=8",
                 description = "Unlocked from the Livid Farm at 100,000 produce points." },
-            { struct = "MAGIC_TELEPORT_TROLLHEIM_FARM", name = "Teleport to Trollheim", cost = 110000, sprite = 14453, owned = "LUNARFM_SPELLS_UNLOCKED>=9",
+            { struct = "MAGIC_TELEPORT_TROLLHEIM_FARM", name = "Teleport to Trollheim", cost = 110000, sprite = id.Sprite.AIF_MAGIC_LUNAR_ICONS_51, owned = "LUNARFM_SPELLS_UNLOCKED>=9",
                 description = "Unlocked from the Livid Farm at 110,000 produce points. Also needs the quest 'My Arm's Big Adventure'." },
-            { struct = "MAGIC_TELE_GROUP_TROLLHEIM", name = "Teleport Group to Trollheim", cost = 120000, sprite = 14454, owned = "LUNARFM_SPELLS_UNLOCKED>=10",
+            { struct = "MAGIC_TELE_GROUP_TROLLHEIM", name = "Teleport Group to Trollheim", cost = 120000, sprite = id.Sprite.AIF_MAGIC_LUNAR_ICONS_52, owned = "LUNARFM_SPELLS_UNLOCKED>=10",
                 description = "Unlocked from the Livid Farm at 120,000 produce points. Also needs the quest 'My Arm's Big Adventure'." },
-            { struct = "MAGIC_BORROWED_POWER", name = "Borrowed Power", cost = 130000, sprite = 12509, owned = "LUNARFM_SPELLS_UNLOCKED>=11",
+            { struct = "MAGIC_BORROWED_POWER", name = "Borrowed Power", cost = 130000, sprite = id.Sprite.SPELL_SKILLING_ICON_BORROWED_POWER, owned = "LUNARFM_SPELLS_UNLOCKED>=11",
                 description = "Unlocked from the Livid Farm at 130,000 produce points." },
         },
     },
@@ -353,6 +353,17 @@ end
 function Unlocks.headerSkill(group)
     for _, shop in ipairs(RewardShops) do
         if shop.name == group then return shop.headerSkill end
+    end
+    for _, shop in ipairs(SHOPS) do
+        if shop.name == group then return shop.headerSkill end
+    end
+    return nil
+end
+
+-- Words to find the sprite a shop's notes wear in their header by (Soul Wars: zeal), or nil.
+function Unlocks.headerSpriteSearch(group)
+    for _, shop in ipairs(RewardShops) do
+        if shop.name == group then return shop.headerSpriteSearch end
     end
     return nil
 end

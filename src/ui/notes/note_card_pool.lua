@@ -4,6 +4,7 @@ local Detached = require("src/ui/shared/detached_ui")
 local WindowStyle = require("src/ui/window/window_style")
 local Sprites = require("src/data/sprite_catalog")
 local NoteLayout = require("src/ui/notes/note_layout")
+local ProgressBar = require("src/ui/notes/progress_bar")
 local NoteDrag = require("src/ui/notes/note_drag")
 local BossList = require("src/ui/tracking/boss_list")
 local BossItemStrip = require("src/ui/tracking/boss_item_strip")
@@ -13,7 +14,7 @@ local Pool = {}
 Pool.__index = Pool
 
 local ALIASES = {"component", "background", "glow", "divider", "topDivider", "trackingSprite", "iconSize",
-    "progressLabel", "progressTrack", "progressBar", "hit", "deleteButton", "gearButton", "actionBarButton",
+    "progressLabel", "progressBar", "hit", "deleteButton", "gearButton", "actionBarButton",
     "subjectButton", "badge", "subFaded", "subLit", "subPagerText", "subPagerPrevious", "subPagerNext"}
 local OPTIONAL = {"gearButton", "actionBarButton", "subjectButton", "subPagerPrevious", "subPagerNext"}
 
@@ -26,6 +27,18 @@ local function rectangle(parent, colour)
     local component = Components.New(ui.Rectangle, parent)
     component.fill, component.clickthrough, component.rgba = true, true, colour
     return component
+end
+
+local function placeTrackingIcon(row)
+    local sprite = row.trackingSprite
+    if sprite.hidden then return end
+    local ringSize = row.progressRingSize
+    local ref = row.trackingIcon
+    local size = row.iconSize
+    if not row.customIcon and type(ref) == "table" then size = math.min(size, ref.size or size) end
+    if ringSize > 0 then size = math.min(size, math.floor(ringSize * 0.56)) end
+    local inset = row.progressInset + math.floor((math.max(row.iconSize, ringSize) - size) / 2)
+    place(sprite, 8 + inset, ringSize > 0 and 6 + inset or 6, size, size)
 end
 
 local function current(view, slot)
@@ -51,8 +64,8 @@ function Pool:NewSlot()
     slot.trackingSprite = Components.New(ui.Sprite, slot.component)
     slot.trackingSprite.clickthrough = true
     slot.progressLabel = Base.Label(slot.component, "", 8, 8, 1, 18)
-    slot.progressTrack = rectangle(slot.component, 0xFFFFFF18)
-    slot.progressBar = rectangle(slot.component, 0xFFDA35FF)
+    slot.progressBar = Components.New(ui.Canvas, slot.component)
+    slot.progressBar.clickthrough, slot.progressBar.hidden = true, true
     slot.deleteButton = prettyui.SpriteButton.new(view.listScroll.content, "TRASH", nil,
         Components.Options({width = 20, height = 20}))
     slot.hit = Components.New(ui.Layer, view.noteHit)
@@ -68,10 +81,14 @@ function Pool:NewSlot()
     end
     slot.hit:Subscribe(ui.Hook.ONCLICK, function(component, x, y)
         local row = current(view, slot)
-        if not row or view.noteDrag or type(x) ~= "number" or type(y) ~= "number" then return false end
-        if NoteLayout.Hit(view.noteRows, component.x + x, component.y + y + view.listScroll.scrollY) == row then
-            view.noteDrag = NoteDrag.new(view, row, component, x, y)
+        if not row or view.noteDrag or component.hidden then return false end
+        local mouse = Mouse.GetPosition()
+        local highlighted = view:GetHighlightedCard(mouse)
+        if highlighted and highlighted.row == row and highlighted.hit == component
+            and type(highlighted.localX) == "number" and type(highlighted.localY) == "number" then
+            x, y = highlighted.localX, highlighted.localY
         end
+        view.noteDrag = NoteDrag.new(view, row, component, x, y, mouse)
         return false
     end)
     local function move(component, x, y)
@@ -96,8 +113,19 @@ function Pool:NewSlot()
     slot.component:Subscribe(ui.Hook.ONSCROLLWHEEL, wheel)
     slot.hit:Subscribe(ui.Hook.ONSCROLLWHEEL, wheel)
     local function hover(component, x, y)
-        if not current(view, slot) then return true end
-        if not view.noteDrag then slot.glow.rgba = 0xE7D7B026 end
+        local row = current(view, slot)
+        if not row then return true end
+        if not view.noteDrag then
+            slot.glow.rgba = 0xE7D7B026
+            local mouse = Mouse.GetPosition()
+            if mouse then
+                local highlighted = view.highlightedCard or {}
+                highlighted.row, highlighted.x, highlighted.y = row, mouse.x, mouse.y
+                highlighted.hit, highlighted.localX, highlighted.localY = component, x, y
+                highlighted.scrollY = view.listScroll.scrollY
+                view.highlightedCard = highlighted
+            end
+        end
         if type(x) == "number" and type(y) == "number" then view:ShowDescription(component.x + x, component.y + y) end
         return true
     end
@@ -137,7 +165,9 @@ function Pool:Bind(row, slot)
     local function valid()
         return current(view, slot) == row and slot.generation == generation
     end
-    row.deleteButton.action = function() if valid() then view:DeleteRow(row) end end
+    row.deleteButton.action = function()
+        if valid() and view.settings.showBin then view:DeleteRow(row, row.deleteButton.root) end
+    end
     local function spriteButton(name, sprite, action, options)
         local button = prettyui.SpriteButton.new(view.listScroll.content, sprite,
             function() if valid() then action() end end, Components.Options(options))
@@ -197,7 +227,7 @@ function Pool:Bind(row, slot)
             local context = prettyui.Tooltip.getContext(view.surface)
             row.itemStrip = row.stripPlan.kind == "list"
                 and BossList.new(view.listScroll.root, row.stripPlan.items, row.note.tracking, row.progress, context, view.settings)
-                or BossItemStrip.new(view.listScroll.root, row.stripPlan.items, context)
+                or BossItemStrip.new(view.listScroll.root, row.stripPlan.items, context, row.stripPlan.itemProgress)
             row.itemStrip.first = row.stripFirst or 1
             row.itemStrip.onScroll = function(rotation)
                 if valid() and view.listScroll then view.listScroll:ScrollBy(rotation * 48) end
@@ -224,8 +254,7 @@ function Pool:Bind(row, slot)
     if row.customIcon then
         -- The sprite was hidden by Clear above: it is shown again once the chosen icon has been applied.
         row.trackingSprite.hidden = not Sprites.Apply(row.trackingSprite, row.note.skill)
-        place(row.trackingSprite, 8, 6, row.iconSize, row.iconSize)
-    elseif row.note.tracking then self.helpers.updateTrackingIcon(row, row.trackingIcon) end
+    end
     row.component.hidden = false
     return slot
 end
@@ -334,21 +363,17 @@ function Pool:Paint(row)
     row.background.rgba = row.columns > 1 and (row.position % 2 == 0 and 0xFFFFFF0B or 0xFFFFFF07)
         or (row.position % 2 == 0 and 0xFFFFFF0B or 0xFFFFFF00)
     row.divider.hidden = row.columns == 1 and row.position == #view.noteRows
-    place(row.divider, 8, row.height - 1, math.max(1, row.width - 16), 1)
+    place(row.divider, 0, row.height - 1, row.width, 1)
     row.topDivider.hidden = row.columns == 1
-    place(row.topDivider, 8, 0, math.max(1, row.width - 16), 1)
+    place(row.topDivider, 0, 0, row.width, 1)
     row.progressLabel.hidden = not row.progress
-    row.progressTrack.hidden = not row.progress or view.settings.showProgressBars == false or row.progress.statusOnly == true
-    row.progressBar.hidden = row.progressTrack.hidden or (row.progress.fraction or 0) <= 0
+    ProgressBar.Paint(row)
+    if row.progress and not row.customIcon then self.helpers.updateTrackingIcon(row, row.trackingIcon) end
+    placeTrackingIcon(row)
     if row.progress then
-        if not row.customIcon then self.helpers.updateTrackingIcon(row, row.trackingIcon) end
         row.progressLabel.font, row.progressLabel.content = id.Font[fontName], plan.progressText
         place(row.progressLabel, row.textX, plan.progressY, plan.textWidth, plan.progressHeight)
         row.progressY, row.textWidth = plan.progressY, plan.textWidth
-        row.progressWidth = math.max(1, row.textX + plan.textWidth - 8)
-        local barY = row.height - plan.footerHeight - 12
-        place(row.progressTrack, 8, barY, row.progressWidth, 6)
-        place(row.progressBar, 8, barY, math.floor(row.progressWidth * (row.progress.fraction or 0)), 6)
         if row.reqs and row.reqs.prefix then self.helpers.updateRequirements(row, row.requirements) end
         if row.badge then self.helpers.placeBadge(row, plan, font) end
         self.helpers.updateSubTasks(row, row.allSubTasks, font, fontName)
@@ -454,14 +479,33 @@ function Pool:Clear(detached)
     self.view.activeRows = {}
 end
 
+local function destroySlot(slot)
+    slot.deleteButton:Destroy()
+    slot.hit:Destroy()
+    slot.component:Destroy()
+end
+
+function Pool:TrimUnused()
+    for index = #self.slots, 1, -1 do
+        local slot = self.slots[index]
+        if not slot.row then
+            destroySlot(slot)
+            table.remove(self.slots, index)
+        end
+    end
+    for index = #self.textPool, 1, -1 do
+        local entry = self.textPool[index]
+        if not entry.owner then
+            entry.component:Destroy()
+            table.remove(self.textPool, index)
+        end
+    end
+end
+
 function Pool:Destroy(detached)
     self:Clear(detached)
     for _, slot in ipairs(self.slots) do
-        if detached then Detached.Control(slot.deleteButton) else
-            slot.deleteButton:Destroy()
-            slot.hit:Destroy()
-            slot.component:Destroy()
-        end
+        if detached then Detached.Control(slot.deleteButton) else destroySlot(slot) end
     end
     if not detached then for _, entry in ipairs(self.textPool) do entry.component:Destroy() end end
     self.slots, self.textPool = {}, {}
