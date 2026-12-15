@@ -28,6 +28,7 @@ local PetModelPresets = require("src/tracking/data/pet_model_presets")
 local Floors = require("src/tracking/features/floors").Floors
 local Scheduled = require("src/tracking/features/scheduled")
 local Ports = require("src/tracking/features/ports").Ports
+local Voyages = require("src/tracking/features/voyages")
 local Invention = require("src/tracking/features/invention").Invention
 local SlayerTask = require("src/tracking/features/slayer_task").SlayerTask
 local Slayer = require("src/tracking/features/slayer").Slayer
@@ -392,6 +393,14 @@ function Tracking.Normalize(saved, collectionItem)
         copy.skill = saved.skill
     end
     copy.variable = copy.variable or ""
+    if copy.category == "Ports" and copy.group == Voyages.GROUP then
+        local option = Voyages.info(copy.key)
+        if not option or copy.variable ~= option.varName or copy.target ~= option.defaultTarget
+            or copy.skill or saved.items ~= nil or saved.vars ~= nil or collectionItem
+            or saved.base ~= nil or saved.gained ~= nil or copy.ownedVar then
+            return nil, "Invalid voyage tracker."
+        end
+    end
     if copy.category == "Scheduled" then
         local option = Scheduled.info(copy.key)
         if not option or copy.group ~= option.group or copy.variable ~= option.varName
@@ -551,6 +560,15 @@ function readVariable(name, variableID)
     end
     local value = Vars.readEntry(entry)
     return finite(value) and value or nil
+end
+
+function Tracking.ShipDetails(slot)
+    local prefix = "POP_SHIP_" .. slot .. "_"
+    local equipment = {}
+    for _, part in ipairs({"HULL", "DECK1", "DECK2", "RUDDER", "RAM"}) do
+        equipment[part] = readVariable(prefix .. part)
+    end
+    return Voyages.shipName(slot, readVariable), equipment
 end
 
 local function sumVariables(names)
@@ -1057,6 +1075,7 @@ end
 function Tracking.TargetPolicy(category, option)
     if not option then return false end
     local kind = option.kind
+    if kind == "voyage" then return true, option.defaultTarget end
     if kind == "scheduled" and option.userTarget then return false end
     if option.savedTracking and option.savedTracking.items then return true end
     if kind == "crew" or kind == "goal" or kind == "journal" or kind == "raven" or kind == "scheduled" or kind == "necro" or kind == "stand" then
@@ -1076,6 +1095,7 @@ local function maxSkillLevel(option)
 end
 
 function Tracking.Hint(category, group, option)
+    if option and option.kind == "voyage" then return Voyages.HINT end
     if category == "Scheduled" and option then return option.hint end
     if option and option.savedTracking and option.savedTracking.items then
         if collectionKind(category, option.savedTracking.group) == "research" then return "Each selected research entry is complete when unlocked." end
@@ -1814,6 +1834,9 @@ function Tracking.Read(tracking, includeSlots, itemProgress)
     if Cheevos.isKey(tracking.key) and not tracking.items then return Cheevos.progress(tracking.key) end
     if Camp.isStandKey(tracking.key) and not tracking.items then return Camp.standProgress(tracking.key) end
     if tracking.scheduleKey then return Scheduled.readItem(tracking) end
+    if tracking.category == "Ports" and tracking.group == Voyages.GROUP then
+        return Voyages.progress(tracking.key, readVariable)
+    end
     if isScheduled(tracking) then return Scheduled.progress(tracking.key, includeSlots, tracking) end
     if isRaven(tracking) then return Raven.progress() end
     if isJournal(tracking) then return Journal.progress(tracking.key, includeSlots) end
@@ -2052,6 +2075,11 @@ end
 
 function Tracking.Preview(category, group, option, targetText)
     if not option then return nil end
+    if option.kind == "voyage" then
+        local status = Voyages.progress(option.key, readVariable)
+        status.text = status.summary or status.text:gsub("<br>", " | ")
+        return status
+    end
     local tracking = {category = category, target = option.defaultTarget or 1, variable = option.varName or ""}
     if option.userTarget and targetText ~= nil then tracking.target = Vars.parseNumber(targetText) or 0 end
     local rule = category == "Bossing" and Bossing.collectionRule(option.key)
@@ -2556,7 +2584,7 @@ function Tracking.GroupIcon(category, group)
 end
 
 function Tracking.CategoryIcon(category)
-    if category == "Scheduled" then return {sprite = id.Sprite.SEPT16_ICON_CALENDAR_1} end
+    if category == "Scheduled" then return {sprite = id.Sprite.SEPT16_ICON_CALENDAR_0} end
     -- Invention uses the same icon as the Invention skill.
     if category == "Invention" then return Skills.skillIconRef(Skills.SKILL_BY_TYPE.INVENTION) end
     if category == "Slayer" then return Skills.skillIconRef(Skills.SKILL_BY_TYPE.SLAYER) end
@@ -2659,7 +2687,7 @@ function Tracking.Selection(tracking)
 end
 
 function Tracking.FromLegacy(note)
-    if type(note) ~= "table" then return nil, "Invalid saved Notes-Plus note." end
+    if type(note) ~= "table" then return nil, "Invalid saved Notes+ note." end
     local category = type(note.category) == "string" and note.category or ""
     if category == "Combat Achievements" then category = "Combat" end
     if note.skill then category = "Skills" end
@@ -2863,6 +2891,7 @@ function Tracking.Reset()
     Goals.Clear()
     Journal.Clear()
     Clock.Clear()
+    Voyages.clear()
     Raven.Clear()
     Cheevos.Clear()
     Scheduled.Clear()

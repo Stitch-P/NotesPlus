@@ -4,6 +4,7 @@ local EXPLORED_VAR, REGIONS, TRADE_GOODS = data_m.EXPLORED_VAR, data_m.REGIONS, 
 local PORT_RESOURCES = data_m.PORT_RESOURCES
 local vars_m = require("src/tracking/core/vars")
 local withCommas = vars_m.withCommas
+local Voyages = require("src/tracking/features/voyages")
 
 --Let's ensure we can never track progress to the Arc (since we start there!)
 local START_REGION = "The Arc"
@@ -13,7 +14,7 @@ local Ports = {}
 local GROUP_REGIONS, GROUP_GOODS, GROUP_RESOURCES = "Regions", "Trade Goods", "Ports Resources"
 
 function Ports.groups()
-    return { { name = GROUP_REGIONS }, { name = GROUP_GOODS }, { name = GROUP_RESOURCES } }
+    return { { name = GROUP_REGIONS }, { name = GROUP_GOODS }, { name = GROUP_RESOURCES }, { name = Voyages.GROUP } }
 end
 
 -- One option per region.
@@ -51,6 +52,7 @@ local function allOptions()
         [GROUP_REGIONS] = regionOptions(),
         [GROUP_GOODS] = stockOptions(TRADE_GOODS),
         [GROUP_RESOURCES] = stockOptions(PORT_RESOURCES),
+        [Voyages.GROUP] = Voyages.options,
     }
     stockByGroup, regionByKey = {}, {}
     for _, option in ipairs(optionGroups[GROUP_REGIONS]) do regionByKey[option.key] = option end
@@ -64,9 +66,9 @@ end
 
 function Ports.options(group)
     local name = group and group.name
-    if name ~= GROUP_GOODS and name ~= GROUP_RESOURCES then name = GROUP_REGIONS end
+    local options = allOptions()
     local copy = {}
-    for index, option in ipairs(allOptions()[name]) do
+    for index, option in ipairs(options[name] or options[GROUP_REGIONS]) do
         local entry = {}
         for key, value in pairs(option) do entry[key] = value end
         copy[index] = entry

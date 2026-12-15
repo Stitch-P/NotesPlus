@@ -15,6 +15,7 @@ local GROUPS = {
     ["Clues"] = 11, ["Reward Shop"] = 12, ["Necromancy"] = 13, ["Daemonheim group times"] = 14, ["Level"] = 15, ["XP"] = 16,
     ["Combat"] = 17, ["Skilling"] = 18, ["Combat Pets"] = 19, ["Skilling Pets"] = 20,
     ["Group Ironman"] = 21, ["Memorial to Guthix"] = 22, ["Hall of Memories"] = 23, ["Slayer Codex"] = 24, ["Varrock"] = 25, ["Scrolls"] = 26,
+    ["Voyages"] = 27,
 }
 
 -- Old name -> current name, for anything renamed after notes were saved or shared.

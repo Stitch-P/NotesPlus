@@ -8,7 +8,6 @@ local Menu = require("src/ui/settings/menu")
 local Panel = require("src/ui/panel")
 local SettingsLauncher = require("src/ui/settings/settings_launcher")
 local NativeMenu = require("src/ui/native/native_menu")
-local NativeRibbonIcon = require("src/ui/native/native_ribbon_icon")
 local SpriteDirectory = require("src/data/sprite_directory")
 local Tracking = require("src/tracking/model")
 local BossModelPresets = require("src/tracking/data/boss_model_presets")
@@ -19,9 +18,6 @@ local AchievementGoals = require("src/tracking/features/achievement_goals").Achi
 local GatheringTracker = require("src/tracking/features/gathering_tracker").GatheringTracker
 local UrnSource = require("src/tracking/features/urn_source").UrnSource
 local Fort = require("src/tracking/features/fort").Fort
-
-local nativeRibbonIcon = NativeRibbonIcon.New("N", id.Sprite.CHILD_TAB_ICON_NOTES)
-
 
 if NotesPlugin then NotesPlugin.Stop() end
 if NotesPlusPlugin and NotesPlusPlugin ~= NotesPlugin then NotesPlusPlugin.Stop() end
@@ -41,8 +37,7 @@ local state = {
     elapsed = 0,
     saveAt = nil,
     eventSubscriptions = {},
-    eventsReady = false,
-    ribbonVisible = false
+    eventsReady = false
 }
 
 local applySettings
@@ -77,7 +72,7 @@ local function saveNotesData()
     if ok and saved == true then state.notesSaveError = nil; return true end
     if not ok then reason = saved end
     reason = tostring(reason)
-    if state.notesSaveError ~= reason then log("Notes-Plus notes save failed:", reason) end
+    if state.notesSaveError ~= reason then log("Notes+ notes save failed:", reason) end
     state.notesSaveError = reason
     return nil, reason
 end
@@ -264,7 +259,7 @@ state.settingsHotkeyController = SettingsHotkey.New("notes_settings_hotkey", {
 local function mountHubPanel(event, key)
     if state.stopping or state.stopped or state.suspended or event == nil or event.component == nil then return end
     clearHubPanel(key)
-    state[key] = SettingsLauncher.Mount(event, "Notes-Plus", toggleStandaloneSettings, state.settingsHotkeyController, {
+    state[key] = SettingsLauncher.Mount(event, "Notes+", toggleStandaloneSettings, state.settingsHotkeyController, {
         onOpenNotes = function() return api.OpenNotes() end,
         getNotesHotkey = function() return state.settings.notesHotkey end,
         setNotesHotkey = function(value)
@@ -376,7 +371,7 @@ syncProfile = function()
     if not ok then
         Profiles.Deactivate()
         state.failedProfileID = profileID
-        state.profileError = "Unable to load this character's notes. Saved data has been kept. Reload Notes-Plus to retry."
+        state.profileError = "Unable to load this character's notes. Saved data has been kept. Reload Notes+ to retry."
         log("Notes: character profile could not be loaded", tostring(settings))
         return false
     end
@@ -414,7 +409,6 @@ local function onLogic(event)
     state.lastLogicTick = tick
     if state.elapsed >= (state.nextUILifecycle or 0) then
         state.nextUILifecycle = state.elapsed + 0.1
-        state.ribbonVisible = nativeRibbonIcon:IsVisible()
         syncSubscriptions()
     end
     local parent = ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP)
@@ -481,7 +475,7 @@ function api.GetState()
 end
 
 function api.GetModelPresets()
-    if state.stopped then return nil, "Notes-Plus is stopped." end
+    if state.stopped then return nil, "Notes+ is stopped." end
     local presets = SafeValues.DeepCopy(BossModelPresets)
     for skill, preset in pairs(PetModelPresets) do
         presets["Pet: " .. (preset.label or skill)] = SafeValues.DeepCopy(preset)
@@ -513,7 +507,6 @@ function api.Stop()
     state.stopped = true
     state.stopSucceeded = true
     cleanupStep("settings hotkey", function() state.settingsHotkeyController:Stop() end)
-    cleanupStep("ribbon icon", function() nativeRibbonIcon:Stop() end)
     cleanupStep("event subscription", function() Event.KeyDown.Unsubscribe("notes_hotkey") end)
     cleanupStep("event subscription", function() Event.KeyUp.Unsubscribe("notes_hotkey") end)
     if Event.WindowFocusChanged ~= nil then
@@ -552,14 +545,10 @@ function onDraw()
     if state.suspended then return end
     SettingsLauncher.Sync(state.hubContentPanel)
     SettingsLauncher.Sync(state.hubSettingsPanel)
-    if not profileAvailable() then
-        if state.ribbonVisible then nativeRibbonIcon:Draw() end
-        return
-    end
+    if not profileAvailable() then return end
     if state.panel then state.panel.window:SyncResize() end
     local menu = NativeMenu.Get(state)
     if menu ~= nil then Menu.Tick(menu) end
-    if state.ribbonVisible then nativeRibbonIcon:Draw() end
 end
 
 local function setSubscription(event, key, enabled, callback)
@@ -593,7 +582,7 @@ function syncSubscriptions()
     setSubscription(Event.WindowFocusChanged, "notes_hotkey_focus", notesKeys, onWindowFocusChanged)
     setSubscription(Event.MiniMenuReady, "notes_context", not state.suspended and state.panel ~= nil, onContextMenu)
     local drawing = not state.suspended and (state.panel ~= nil or NativeMenu.Get(state) ~= nil
-        or contentVisible or settingsVisible or state.ribbonVisible)
+        or contentVisible or settingsVisible)
     setSubscription(Event.Draw, "notes_draw", drawing, onDraw)
 end
 

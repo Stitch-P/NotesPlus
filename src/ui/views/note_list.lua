@@ -19,6 +19,7 @@ local ActionBarTooltip = require("src/ui/attachments/action_bar_tooltip")
 local BossItemStrip = require("src/ui/tracking/boss_item_strip")
 local BossList = require("src/ui/tracking/boss_list")
 local QuestTooltip = require("src/ui/tracking/quest_tooltip")
+local VoyageTooltip = require("src/ui/tracking/voyage_tooltip")
 local Capacity = require("src/notes/display_capacity")
 local CapacityRecovery = require("src/ui/notes/capacity_recovery")
 
@@ -260,7 +261,7 @@ local function refreshCompact(row)
     local full = tostring(row.progress.text or ""):gsub("<br>", "\n")
     local lines = {}
     for line in (full .. "\n"):gmatch("(.-)\n") do if line ~= "" then lines[#lines + 1] = line end end
-    local summary = lines[1] or ""
+    local summary = row.progress.summary or lines[1] or ""
     local steps = row.allSubTasks or {}
     local done = 0
     for _, sub in ipairs(steps) do if sub.done == true then done = done + 1 end end
@@ -1000,6 +1001,15 @@ function NoteList:ShowDescription(x, y)
                 end
             end
         end
+        if row_ and row_.progress and row_.progress.ships then
+            if tooltip.questKey then QuestTooltip.Clear(tooltip) end
+            if VoyageTooltip.Set(tooltip, row_, contentY - row_.y) then
+                tooltip:Show()
+                return
+            end
+            description = hoverText(row_.note, row_.progress.text)
+        end
+        VoyageTooltip.Clear(tooltip)
         if rich and row_ and row_.compact and row_.compactReq then
             -- Compact notes hide their requirements, so the quest card carries them below its description.
             local cached = row_.compactRich
@@ -1267,12 +1277,18 @@ function NoteList:Tick()
         else self.actionBarTooltip:Tick() end
     end
     if self.noteDrag then self.noteDrag:Tick(true) end
+    local voyages
     for _, row in ipairs(self.activeRows or {}) do
+        if self.rowTooltip and row.progress and row.progress.ships and #row.progress.ships > 0
+            and row.hit and not row.hit.hidden then
+            voyages = VoyageTooltip.Prepare(self.rowTooltip, row)
+        end
         if row.itemStrip then
             if self.noteDrag then row.itemStrip:HideTooltip() end
             row.itemStrip:Tick()
         end
     end
+    if voyages then VoyageTooltip.Pump(voyages) end
     if self.noteDrag and self.noteHit then self.noteHit:MoveToFront() end
     if self.categorySidebar then
         self.categorySidebar:Tick()

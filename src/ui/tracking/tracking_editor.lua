@@ -7,6 +7,7 @@ local DropdownLayout = require("src/ui/shared/dropdown_layout")
 local DropdownFilter = require("src/ui/shared/dropdown_filter")
 local CollectionPicker = require("src/ui/tracking/tracking_item_picker")
 local ModelScene = require("src/ui/tracking/model_scene")
+local ShipRow = require("src/ui/tracking/ship_row")
 
 local Editor = {}
 Editor.__index = Editor
@@ -366,8 +367,22 @@ end
 
 function Editor:UpdateCurrent()
     local option = self:SelectedOption()
-    self.current.content = option and safeText(Tracking.Preview(self.category, self.group, option, self.target:GetText()).text) or ""
+    local progress = option and Tracking.Preview(self.category, self.group, option, self.target:GetText())
+    local text = progress and safeText(progress.text) or ""
+    if self.current.content ~= text then self.current.content = text end
+    self.currentShips = progress and progress.ships
     self.previewTargetText = option and option.userTarget and self.target:GetText() or nil
+end
+
+function Editor:RefreshVoyages()
+    if self.destroyed or self.previewActive == false or self.pending then return end
+    local option = self:SelectedOption()
+    if not option or option.kind ~= "voyage" then return end
+    local previous = self.current.content
+    self:UpdateCurrent()
+    local changed
+    if self.shipRow or #self.currentShips > 0 then changed = self:UpdatePreview() end
+    if changed or previous ~= self.current.content then self:Layout() end
 end
 
 function Editor:UpdateOption(prefill, deferLayout)
@@ -449,6 +464,7 @@ end
 function Editor:SetPreviewActive(active)
     if (self.previewActive ~= false) == active then return end
     self.previewActive = active
+    if active and self.currentShips and not self.componentMode then self:UpdateCurrent() end
     self:UpdatePreview()
     if active then self:Layout() end
 end
@@ -456,9 +472,19 @@ end
 function Editor:UpdatePreview()
     self.iconRevision = Tracking.IconRevision and Tracking.IconRevision() or 0
     if self.preview then self.preview:Destroy(); self.preview = nil end
-    if self.previewActive == false then self:ReleaseModelPreview(); return end
+    if self.previewActive == false then
+        if self.shipRow then self.shipRow.root.hidden = true end
+        self:ReleaseModelPreview()
+        return
+    end
     local petPreview = self.componentMode and Tracking.IsPetGroup(self.category, self.group)
     local option = petPreview and self.petPreviewOption or self:SelectedOption()
+    if option and option.kind == "voyage" and self.currentShips and #self.currentShips > 0 then
+        self:ReleaseModelPreview()
+        self.shipRow = self.shipRow or ShipRow.new(self.content)
+        return self.shipRow:Apply(self.currentShips, option.slot == 0)
+    end
+    if self.shipRow then self.shipRow:Destroy(); self.shipRow = nil end
     local bossPreview = not self.componentMode and (self.category == "Bossing" or self.category == "Combat")
     if bossPreview or petPreview then
         local reference = Tracking.PreviewModel(self.category, self.group, option)
@@ -869,7 +895,9 @@ function Editor:Layout()
         end
         self.previewY = y
         local descriptionX, descriptionY, modelHeight = 48, y, 0
-        if self.modelShown then
+        if self.shipRow then
+            modelHeight = self.shipRow:SetBounds(8, y, width)
+        elseif self.modelShown then
             local modelWidth = width
             local descriptionBelow = false
             if self.description.content ~= "" then
@@ -981,6 +1009,9 @@ function Editor:Clip(scrollY, viewportHeight)
         end
     end
     if self.componentPicker then self.componentPicker:Clip(self.clipScrollY - self.root.y, self.clipViewportHeight) end
+    if self.shipRow and self.previewActive ~= false then
+        self.shipRow:Clip(self.root.y - self.clipScrollY, self.clipViewportHeight)
+    end
     if self.modelPreview then
         self.modelPreview:SetHidden(not self.modelShown)
         self.modelPreview:Clip(self.root.y - self.clipScrollY, self.clipViewportHeight)
@@ -1129,7 +1160,7 @@ function Editor.Open(parent, tracking, callbacks)
     local windowWidth = math.min(560, parent.width)
     local windowHeight = math.min(FORM_HEIGHT + 40, parent.height)
     self.window = WindowStyle.New(parent, {
-        title = "Notes-Plus - Tracking", width = windowWidth, height = windowHeight,
+        title = "Notes+ - Tracking", width = windowWidth, height = windowHeight,
         minWidth = math.min(320, windowWidth), minHeight = math.min(200, windowHeight),
         x = math.max(0, math.floor((parent.width - windowWidth) / 2)),
         y = math.max(0, math.floor((parent.height - windowHeight) / 2)),
@@ -1160,9 +1191,10 @@ function Editor:Tick()
     if not self.destroyed and self.randomJob then self:TickRandomGoal() end
     if not self.destroyed and Tracking.IconRevision and self.iconRevision ~= Tracking.IconRevision() then
         local wasShown = self.modelShown
-        self:UpdatePreview()
-        if self.modelShown ~= wasShown then self:Layout() end
+        local changed = self:UpdatePreview()
+        if changed or self.modelShown ~= wasShown then self:Layout() end
     end
+    if self.shipRow and self.previewActive ~= false then self.shipRow:Tick() end
 end
 
 function Editor:Destroy(detached)
@@ -1171,6 +1203,7 @@ function Editor:Destroy(detached)
     self.randomJob, self.randomHistory = nil, nil
     self.pending, self.pendingSelection, self.pendingTargetText, self.randomQueued = nil, false, nil, nil
     if self.componentPicker then self.componentPicker:Destroy(detached); self.componentPicker = nil end
+    if self.shipRow then self.shipRow:Destroy(detached); self.shipRow = nil end
     if self.modelPreview then self.modelPreview:Destroy(detached) end
     self.modelPreview, self.petPreviewOption = nil, nil
     if detached then Detached.Tooltips(self.content) end

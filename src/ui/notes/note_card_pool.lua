@@ -9,6 +9,7 @@ local NoteDrag = require("src/ui/notes/note_drag")
 local BossList = require("src/ui/tracking/boss_list")
 local BossItemStrip = require("src/ui/tracking/boss_item_strip")
 local TextLayout = require("src/ui/shared/text_layout")
+local VoyageLines = require("src/ui/tracking/voyage_lines")
 
 local Pool = {}
 Pool.__index = Pool
@@ -366,7 +367,8 @@ function Pool:Paint(row)
     place(row.divider, 0, row.height - 1, row.width, 1)
     row.topDivider.hidden = row.columns == 1
     place(row.topDivider, 0, 0, row.width, 1)
-    row.progressLabel.hidden = not row.progress
+    row.progressLabel.hidden = not row.progress or plan.voyages ~= nil
+    VoyageLines.Paint(row.slot, row.component, plan.voyages, row.textX, plan.progressY, id.Font[fontName])
     ProgressBar.Paint(row)
     if row.progress and not row.customIcon then self.helpers.updateTrackingIcon(row, row.trackingIcon) end
     placeTrackingIcon(row)

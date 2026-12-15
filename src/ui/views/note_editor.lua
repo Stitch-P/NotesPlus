@@ -452,6 +452,10 @@ function Editor:BlocksHotkey()
         or self.activeTab == "actionBar" and self.actionBarEditor ~= nil
 end
 
+function Editor:RefreshTracking()
+    if self.trackingEditor and self.activeTab == "tracking" then self.trackingEditor:RefreshVoyages() end
+end
+
 function Editor:Tick()
     if self.destroyed then return end
     if self.pendingTrackingLayout then

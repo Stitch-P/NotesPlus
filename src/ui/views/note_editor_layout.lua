@@ -222,9 +222,9 @@ function Layout.Build(self)
     self.surface = self.pages.tracking.content
     self.notificationChecks = self:Track(prettyui.CheckboxButton.new(self.surface, {
         {text = "Chat notifications", value = "notifyChat", selected = draft.notifyChat == true,
-            tooltip = "Show chat messages for completed goals, completed collection entries, and quests ready to start."},
+            tooltip = "Show chat messages for completed goals and entries, quests ready to start, and returned or idle ships."},
         {text = "Popup notifications", value = "notifyPopup", selected = draft.notifyPopup == true,
-            tooltip = "Show popups for completed goals, completed collection entries, and quests ready to start."}
+            tooltip = "Show popups for completed goals and entries, quests ready to start, and returned or idle ships."}
     }, Components.Options({inline = true, width = self.width, onChange = function(control, _, key, selected)
         if not self.destroyed and not self.clearing and self.notificationChecks == control then draft[key] = selected == true end
     end})))

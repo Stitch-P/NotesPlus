@@ -2,7 +2,7 @@ local Sprites = require("src/data/sprite_catalog")
 local Tracking = require("src/tracking/model")
 
 local Appearance = {}
-local categories = {"Bossing", "Clues", "Combat", "Currencies", "Gathering", "Invention", "Ports", "Production", "Quests", "Skills", "Slayer", "Tasks", "Training", "Unlocks"}
+local categories = {"Bossing", "Clues", "Combat", "Currencies", "Gathering", "Invention", "Ports", "Production", "Quests", "Scheduled", "Skills", "Slayer", "Tasks", "Training", "Unlocks"}
 
 function Appearance.Icon(category)
     if not category then return nil end
@@ -13,7 +13,6 @@ function Appearance.Icon(category)
         return choice.objectID or {sprite = Sprites.SpriteID(choice.name)}
     end
     local name = tostring(category.name or ""):lower()
-    if name == "scheduled" then return {sprite = id.Sprite.SEPT16_ICON_CALENDAR_1} end
     for _, builtin in ipairs(categories) do
         if name == builtin:lower() then return Tracking.CategoryIcon(builtin) end
     end

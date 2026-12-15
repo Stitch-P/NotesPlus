@@ -41,14 +41,14 @@ local function inheritedPreflight(parent, host)
     local first = parent == static and 0 or type(parent.dynamicID) == "number" and parent.dynamicID + 1 or nil
     if category == -1 then category, first = 0, 0 end
     if host and category ~= nil and category ~= 0 then
-        error("Notes-Plus: content must be mounted inside a category-zero host.", 3)
+        error("Notes+: content must be mounted inside a category-zero host.", 3)
     end
     if type(category) ~= "number" or first == nil then return end
     local maximum = category == 0 and 4095 or 234
     if category % 1 ~= 0 or category < 0 or category > 234 or first % 1 ~= 0 or first < 0 then
-        error("Notes-Plus: this UI container has invalid component IDs.", 3)
+        error("Notes+: this UI container has invalid component IDs.", 3)
     end
-    if first > maximum then error("Notes-Plus: this UI container is full. Close unused views and try again.", 3) end
+    if first > maximum then error("Notes+: this UI container is full. Close unused views and try again.", 3) end
     local interfaces = ui and ui.Interfaces
     if parent ~= static and interfaces and type(interfaces.GetComponent) == "function"
         and type(static.interfaceID) == "number" and type(static.staticID) == "number"
@@ -71,7 +71,7 @@ local function inheritedPreflight(parent, host)
     end
     visit(static)
     for dynamicID = first, maximum do if not occupied[dynamicID] then return end end
-    error("Notes-Plus: this UI container is full. Close unused views and try again.", 3)
+    error("Notes+: this UI container is full. Close unused views and try again.", 3)
 end
 
 local function layout(component, options)

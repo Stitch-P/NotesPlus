@@ -5,11 +5,13 @@ local PopupPositioner = require("src/ui/notifications/achievement_popup_position
 local PopupPreview = require("src/ui/notifications/completion_popup_preview")
 local Components = require("src/ui/shared/components")
 local CollectionProgress = require("src/notes/collection_progress")
+local Voyages = require("src/tracking/features/voyages")
 
 local Notifications = {}
 Notifications.__index = Notifications
 
 local POLL_INTERVAL = 0.6
+local CHAT_PREFIX = "<col=00FF00>[Notes+]"
 local POPUP_WIDTH, POPUP_HEIGHT = 360, 92
 local ICON_SIZE, ICON_GAP = 40, 8
 
@@ -43,13 +45,13 @@ function Notifications:_failure(kind, reason)
     reason = tostring(reason)
     if self.failures[kind] == reason then return end
     self.failures[kind] = reason
-    if type(log) == "function" then log("Notes-Plus " .. kind .. " failed:", reason) end
+    if type(log) == "function" then log("Notes+ " .. kind .. " failed:", reason) end
 end
 
 function Notifications:_postChat(message)
     local ok, posted, reason = pcall(function()
         if not Plugin.HasPermission(PluginPermissions.chatAccess) then
-            return false, "chatAccess permission is not enabled for Notes-Plus."
+            return false, "chatAccess permission is not enabled for Notes+."
         end
         Chat.AddMessage(message)
         return true
@@ -60,20 +62,80 @@ function Notifications:_postChat(message)
 end
 
 function Notifications:_chat(note)
-    return self:_postChat("<col=00FF00>[Notes-Plus] Complete: " .. noteTitle(note) .. "</col>")
+    return self:_postChat(CHAT_PREFIX .. " Complete: " .. noteTitle(note) .. "</col>")
 end
 
 -- "<quest> is now ready to start!" for a tracked quest whose requirements have just been met.
 function Notifications:_chatReady(info)
     local message = "<img=15> <col=83beff>" .. plainText(info.name) .. "</col> is now ready to start!"
     if info.start and info.start ~= "" then message = message .. " " .. plainText(info.start) end
-    return self:_postChat(message)
+    return self:_postChat(CHAT_PREFIX .. "</col> " .. message)
 end
 
-function Notifications:_enqueue(note, signature, text, title)
+function Notifications:_enqueue(note, signature, text, title, shipKeys)
     if #self.queue >= Notes.MAX_NOTES then table.remove(self.queue, 1) end
     self.queue[#self.queue + 1] = {note = note, signature = signature, text = text, title = title,
-        period = note.notificationPeriod}
+        period = note.notificationPeriod, shipKeys = shipKeys}
+end
+
+local function shipMessage(ships, returned)
+    if #ships == 1 then
+        local ship = ships[1]
+        if not returned then return ship.label .. " is ready to sail." end
+        if ship.repair then return ship.label .. " has finished repairs." end
+        return ship.label .. " has returned" .. (ship.voyage and " from " .. plainText(ship.voyage) or "") .. "."
+    end
+    local slots = {}
+    for _, ship in ipairs(ships) do slots[#slots + 1] = tostring(ship.slot) end
+    return "Ships " .. table.concat(slots, ", ") .. (returned and " are back in port." or " are ready to sail.")
+end
+
+function Notifications:_observeShips(note, entry, signature, ships, elapsed, sent)
+    local history = note.progressNotifications
+    local completed = history and history.signature == signature and history.completed or {}
+    local idleSince = {}
+    local returned, idle, changed = {}, {}, false
+    for _, ship in ipairs(ships) do
+        local slot, state = ship.slot, ship.state
+        local readyKey, returnKey = "idle:" .. slot, "returned:" .. slot
+        if state then
+            if state ~= "ready" and completed[readyKey] then completed[readyKey], changed = nil, true end
+            if state ~= "returned" and completed[returnKey] then completed[returnKey], changed = nil, true end
+            if state == "returned" and not completed[returnKey] then
+                completed[returnKey], changed = true, true
+                returned[#returned + 1] = ship
+            elseif state == "ready" and not completed[readyKey] then
+                idleSince[slot] = entry.idleSince and entry.idleSince[slot] or elapsed
+                if elapsed - idleSince[slot] >= Voyages.IDLE_MINUTES * 60 then
+                    completed[readyKey], changed = true, true
+                    idle[#idle + 1] = ship
+                end
+            end
+        end
+    end
+    entry.idleSince = idleSince
+    if not changed then return end
+    note.progressNotifications = next(completed) and {signature = signature, completed = completed} or nil
+    self.completionSavePending = true
+    local function announce(group, isReturn, channel)
+        local selected, keys = {}, {}
+        for _, ship in ipairs(group) do
+            local key = (isReturn and "returned:" or "idle:") .. ship.slot
+            if not sent[channel .. key] then
+                sent[channel .. key] = true
+                selected[#selected + 1], keys[#keys + 1] = ship, key
+            end
+        end
+        if #selected == 0 then return end
+        local message = shipMessage(selected, isReturn)
+        if channel == "chat" then
+            self:_postChat(CHAT_PREFIX .. " " .. message .. "</col>")
+        else
+            self:_enqueue(note, signature, message, "PLAYER-OWNED PORTS", keys)
+        end
+    end
+    if note.notifyChat then announce(returned, true, "chat"); announce(idle, false, "chat") end
+    if note.notifyPopup then announce(returned, true, "popup"); announce(idle, false, "popup") end
 end
 
 function Notifications:_progress(note, signature, progress, slots)
@@ -92,7 +154,7 @@ function Notifications:_progress(note, signature, progress, slots)
             .. " (" .. tostring(math.floor(math.max(0, math.min(1, fraction)) * 100)) .. "%)"
     end
     if note.notifyChat == true then
-        self:_postChat("<col=00FF00>[Notes-Plus] " .. summary .. " " .. noteTitle(note)
+        self:_postChat(CHAT_PREFIX .. " " .. summary .. " " .. noteTitle(note)
             .. (count and ": " .. count or "") .. "</col>")
     end
     if note.notifyPopup == true then
@@ -139,6 +201,12 @@ end
 function Notifications:_valid(pending, alive)
     local note = pending.note
     if not note or note.notifyPopup ~= true or not note.tracking then return false end
+    if pending.shipKeys then
+        local history = note.progressNotifications
+        for _, key in ipairs(pending.shipKeys) do
+            if not history or not history.completed[key] then return false end
+        end
+    end
     if alive then
         if not alive[note] then return false end
     else
@@ -269,9 +337,10 @@ function Notifications:_pollReady(note, entry, signature)
     end
 end
 
-function Notifications:_poll()
+function Notifications:_poll(elapsed)
     local notes = self.options.getData().notes
     local alive, baselines = {}, {}
+    local sent = {}
     for _, note in ipairs(notes) do alive[note] = true end
     self:_pruneQueue(alive)
     for _, note in ipairs(notes) do
@@ -291,10 +360,13 @@ function Notifications:_poll()
             end
             if note.notifyChat ~= true and note.notifyPopup ~= true then
                 if not entry.fired then entry.observed = nil end
-                entry.slots = nil
+                entry.slots, entry.idleSince = nil, nil
             else
                 local ok, progress = pcall(Tracking.Read, note.tracking,
                     not entry.fired or note.tracking.category == "Scheduled")
+                if ok and progress and progress.ships then
+                    self:_observeShips(note, entry, signature, progress.ships, elapsed or 0, sent)
+                end
                 local prepared = ok and progress and self:_prepareRecurring(note, entry, signature, progress)
                 local ready = prepared and self:_observeProgress(note, entry, signature, progress)
                 if prepared and finite(progress.current) then
@@ -376,7 +448,7 @@ function Notifications:Tick(elapsed)
     if self.positioner and self.positioner:Sync() == false then self.positioner = nil end
     if not self.nextPoll or elapsed >= self.nextPoll then
         self.nextPoll = elapsed + POLL_INTERVAL
-        self:_poll()
+        self:_poll(elapsed)
     end
     if self.activePending and not self:_valid(self.activePending) then self:_dismissPopup() end
     self:_showNext()

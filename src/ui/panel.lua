@@ -199,7 +199,7 @@ function Panel:Render(skipSnapshot)
     if self.destroyed then return end
     if not skipSnapshot then self:SnapshotActive() end
     self:Clear()
-    self.window.chrome:SetTitle("Notes-Plus")
+    self.window.chrome:SetTitle(Overlay.TITLE)
     local geometry = self.restoringGeometry or self.editorGeometry
     if geometry then
         if self.restoringGeometry then

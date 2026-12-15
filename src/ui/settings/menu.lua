@@ -31,7 +31,7 @@ local MUTED_COLOR = 0xA8A8A8
 local ACCENT_COLOR = 0xFFAA00
 local SCROLL_STEP = 48
 local SETTING_TOOLTIPS = {
-    enabled = "Enable Notes-Plus.",
+    enabled = "Enable Notes+.",
     menuLayout = "Choose two columns or a scrolling layout.",
     showOnLogin = "Open your notes when the plugin starts.",
     notesHotkey = "Press one or two keys to bind. Press to open or close your notes.",
@@ -346,7 +346,7 @@ function Menu.Mount(parent, settings, callbacks, embedded)
             menu.menuBackground = nil
             if not embedded then
                 chrome = WindowStyle.New(parent, {
-                    title = "Notes-Plus", x = panelX, y = panelY, width = frameWidth, height = frameHeight,
+                    title = "Notes+", x = panelX, y = panelY, width = frameWidth, height = frameHeight,
                     minWidth = 1, minHeight = 1, scrollable = false
                 })
                 frameRoot = chrome.root
@@ -758,7 +758,7 @@ function Menu.Mount(parent, settings, callbacks, embedded)
 
         if createShell then
             local authorWidth = math.max(180, frameWidth - LEFT - RIGHT - 116)
-            local author = addText(panel, "Notes-Plus | Created by Pavy and Shauny", LEFT, 0, authorWidth, 20, MUTED_COLOR)
+            local author = addText(panel, "Notes+ | Created by Pavy and Shauny", LEFT, 0, authorWidth, 20, MUTED_COLOR)
             author.alignHorizontal = ui.AlignMode.TOPLEFT
             author.clickthrough = true
             local version = addText(panel, "Version 1.1", frameWidth - RIGHT - 100, 0, 100, 20, 0xFFFFFF)

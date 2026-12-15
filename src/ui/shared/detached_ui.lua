@@ -4,6 +4,7 @@ function Detached.Tooltip(tooltip)
     if not tooltip then return end
     tooltip.target, tooltip.root, tooltip._parts = nil, nil, nil
     tooltip.questParts, tooltip.questKey, tooltip.questWidth = nil, nil, nil
+    tooltip.voyageParts = nil
     tooltip.componentPerks = nil
 end
 

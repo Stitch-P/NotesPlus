@@ -1,7 +1,7 @@
 local Components = require("src/ui/shared/components")
 local WindowStyle = require("src/ui/window/window_style")
 local Detached = require("src/ui/shared/detached_ui")
-local Overlay = {}
+local Overlay = {TITLE = "Notes+"}
 Overlay.__index = Overlay
 
 function Overlay.Clamp(parent, x, y, width, height)
@@ -24,7 +24,7 @@ function Overlay.Mount(parent, settings, onClose, onResize, onMove)
     local width = math.min(settings.notesWidth, parent.width)
     local height = math.min(settings.notesHeight, parent.height)
     self.chrome = WindowStyle.New(parent, {
-        title = "Notes-Plus",
+        title = Overlay.TITLE,
         x = settings.notesX, y = settings.notesY, width = width, height = height,
         minWidth = math.min(200, parent.width), minHeight = math.min(200, parent.height),
         maxWidth = 1400, maxHeight = 1000,

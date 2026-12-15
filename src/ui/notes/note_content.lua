@@ -1,4 +1,5 @@
 local TextLayout = require("src/ui/shared/text_layout")
+local VoyageLines = require("src/ui/tracking/voyage_lines")
 
 local Content = {}
 
@@ -102,6 +103,10 @@ function Content.Plan(row, font, textWidth, iconSize, footerActions, cardWidth)
             plan.progressText, textWidth, font.baseline, false, false, false)
         progressLineCount = math.max(1, progressLineCount)
         plan.progressHeight = progressLineCount * font.baseline + 2
+        if not row.compact and row.progress.ships and #row.progress.ships > 0 then
+            plan.voyages = VoyageLines.Note(row.progress.ships, font, textWidth)
+            plan.progressHeight = plan.voyages.height
+        end
         local bottom = plan.progressY + plan.progressHeight
         local leftInset = ringSize > 0 and row.textX or 8 + progressInset
         plan.requirements, bottom = requirementPlan(row.reqs, font, row.textX, plan, progressLineCount, leftInset)
